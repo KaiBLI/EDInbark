@@ -129,10 +129,13 @@ impl Mp2Header {
     }
 
     /// Length of the ScF-CRC field preceding the F-PAD (EN 300 401, 7.4.2 / 7.4.3):
-    /// 4 bytes for 48 kHz at >= 56 kbit/s per channel, 2 bytes otherwise (incl. LSF).
+    /// - 48 kHz (MPEG-1): 2 bytes below 56 kbit/s per channel, 4 bytes otherwise
+    /// - 24 kHz (MPEG-2 LSF): always 4 bytes
+    ///
+    /// Same rule as ODR-AudioEnc (toolame-dab) and dablin.
     pub fn scf_crc_len(&self) -> usize {
         if !self.mpeg1 {
-            return 2;
+            return 4;
         }
         let per_channel = self.bitrate / self.channels() as u16;
         if per_channel >= 56 {
@@ -360,8 +363,16 @@ mod tests {
         assert_eq!(h.scf_crc_len(), 4);
         let h = Mp2Header::parse(&header(true, 3, 1, false)).unwrap(); // 56 stereo
         assert_eq!(h.scf_crc_len(), 2);
-        let h = Mp2Header::parse(&header(false, 8, 1, false)).unwrap(); // LSF
+        let h = Mp2Header::parse(&header(false, 8, 1, false)).unwrap(); // LSF 64 stereo
+        assert_eq!(h.scf_crc_len(), 4);
+        let h = Mp2Header::parse(&header(false, 3, 1, true)).unwrap(); // LSF 24 mono
+        assert_eq!(h.scf_crc_len(), 4);
+        let h = Mp2Header::parse(&header(true, 5, 1, true)).unwrap(); // 80 mono
+        assert_eq!(h.scf_crc_len(), 4);
+        let h = Mp2Header::parse(&header(true, 2, 1, true)).unwrap(); // 48 mono
         assert_eq!(h.scf_crc_len(), 2);
+        let h = Mp2Header::parse(&header(true, 7, 1, false)).unwrap(); // 112 stereo
+        assert_eq!(h.scf_crc_len(), 4);
     }
 
     #[test]
