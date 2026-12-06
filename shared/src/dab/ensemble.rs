@@ -4,7 +4,7 @@ use std::fmt;
 use super::bus::{emit_event, DabEvent};
 use super::fic::Fig;
 use super::frame::DetiTag;
-use super::msc::AudioFormat;
+use super::msc::{AudioCodec, AudioFormat};
 use super::tables;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -22,6 +22,8 @@ pub struct ServiceComponent {
     pub language: Option<tables::Language>,
     pub subchannel_id: Option<u8>,
     pub user_apps: Vec<tables::UserApplication>,
+    /// audio coding as signalled in FIG 0/2 (ASCTy) - `None` for non-audio components
+    pub audio_codec: Option<AudioCodec>,
     // is this a good idea?
     pub audio_format: Option<AudioFormat>,
 }
@@ -117,20 +119,34 @@ impl Ensemble {
                 }
                 Fig::F0_2(fig) => {
                     for entry in &fig.services {
+                        // ASCTy is only defined for stream mode audio (TMId 0)
+                        let audio_codec = if entry.tmid == 0 {
+                            AudioCodec::from_ascty(entry.ascty)
+                        } else {
+                            None
+                        };
+
                         let service = self.services.iter_mut().find(|s| s.sid == entry.sid);
 
                         match service {
                             Some(existing_service) => {
-                                if !existing_service
+                                if let Some(component) = existing_service
                                     .components
-                                    .iter()
-                                    .any(|c| c.scid == entry.scid)
+                                    .iter_mut()
+                                    .find(|c| c.scid == entry.scid)
                                 {
+                                    // e.g. a reconfiguration from DAB to DAB+
+                                    if component.audio_codec != audio_codec {
+                                        component.audio_codec = audio_codec;
+                                        updated = true;
+                                    }
+                                } else {
                                     existing_service.components.push(ServiceComponent {
                                         scid: entry.scid,
                                         language: None,
                                         subchannel_id: Some(entry.scid),
                                         user_apps: Vec::new(),
+                                        audio_codec,
                                         audio_format: None,
                                     });
                                     updated = true;
@@ -146,6 +162,7 @@ impl Ensemble {
                                         language: None,
                                         subchannel_id: Some(entry.scid),
                                         user_apps: Vec::new(),
+                                        audio_codec,
                                         audio_format: None,
                                     }],
                                 });
@@ -230,6 +247,16 @@ impl Ensemble {
         }
 
         updated
+    }
+
+    /// Audio coding of a subchannel, as signalled in FIG 0/2.
+    /// `None` if not (yet) known or not a stream mode audio subchannel.
+    pub fn audio_codec(&self, subchannel_id: u8) -> Option<AudioCodec> {
+        self.services
+            .iter()
+            .flat_map(|s| s.components.iter())
+            .filter(|c| c.subchannel_id == Some(subchannel_id))
+            .find_map(|c| c.audio_codec)
     }
 
     pub fn update_audio_format(&mut self, scid: u8, audio_format: Option<AudioFormat>) -> bool {

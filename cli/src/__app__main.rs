@@ -241,7 +241,7 @@ impl DabEventHandler {
                         }
                     }
                 }
-                DabEvent::AacpFramesExtracted(r) => {
+                DabEvent::AudioFramesExtracted(r) => {
                     let scid = *self.scid_rx.borrow();
                     if r.scid == scid.unwrap_or(0) {
                         if r.audio_format.is_none() {

@@ -47,7 +47,12 @@ edi.addEventListener('dl_object', async (e) => {
     console.debug('dl_object', e.detail)
 })
 
-edi.addEventListener('aac_segment', async (e) => {
-    console.debug('aac_segment', e.detail)
+// DAB+ AUs or DAB MP2 frames - see `e.detail.audio_format.kind` ('aac' | 'mp2')
+edi.addEventListener('audio_segment', async (e) => {
+    console.debug('audio_segment', e.detail)
 })
+
+// MP2 frames can be decoded with the bundled decoder (interleaved f32 samples)
+const mp2 = new Mp2Decoder()
+const samples = mp2.decode(frame) // + mp2.samplerate, mp2.channels
 ```

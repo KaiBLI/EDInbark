@@ -1,4 +1,5 @@
 use super::bus::{emit_event, DabEvent};
+pub use super::mp2::Mp2Extractor;
 use super::pad::PadDecoder;
 use crate::utils;
 use derive_more::Debug;
@@ -15,8 +16,31 @@ pub enum FormatError {
     StartValuesZero,
 }
 
+/// Audio coding used in a (stream mode) audio subchannel.
+///
+/// Signalled in FIG 0/2 via ASCTy: 0 = DAB (MPEG Audio Layer II), 63 = DAB+ (HE-AAC v2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AudioCodec {
+    /// DAB+ - HE-AAC v2 superframes (ETSI TS 102 563)
+    Aac,
+    /// DAB - MPEG-1 / MPEG-2 (LSF) Audio Layer II (ETSI EN 300 401, clause 7)
+    Mp2,
+}
+
+impl AudioCodec {
+    pub fn from_ascty(ascty: u8) -> Option<Self> {
+        match ascty {
+            0 => Some(AudioCodec::Mp2),
+            63 => Some(AudioCodec::Aac),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioFormat {
+    pub kind: AudioCodec,
     pub sbr: bool,
     pub ps: bool,
     pub codec: String,
@@ -72,6 +96,7 @@ impl AudioFormat {
         };
 
         Ok(Self {
+            kind: AudioCodec::Aac,
             sbr,
             ps,
             codec,
@@ -102,15 +127,23 @@ impl fmt::Display for AudioFormat {
     }
 }
 
+/// Audio frames extracted from one subchannel.
+///
+/// `frames` are DAB+ access units (without CRC) for [`AudioCodec::Aac`],
+/// or complete MPEG Audio Layer II frames (incl. header & PAD) for [`AudioCodec::Mp2`].
+/// See `audio_format.kind`.
 #[derive(Debug, Clone, Serialize)]
-pub struct AacpResult {
+pub struct AudioResult {
     pub scid: u8,
     pub audio_format: Option<AudioFormat>,
     #[debug("{}", frames.len())]
     pub frames: Vec<Vec<u8>>,
 }
 
-impl AacpResult {
+/// Kept for compatibility - the result is no longer AAC specific.
+pub type AacpResult = AudioResult;
+
+impl AudioResult {
     pub fn new(scid: u8, audio_format: Option<AudioFormat>, frames: Vec<Vec<u8>>) -> Self {
         Self {
             scid,
@@ -144,8 +177,45 @@ pub enum FeedError {
 
 #[derive(Debug)]
 pub enum FeedResult {
-    Complete(AacpResult),
+    Complete(AudioResult),
     Buffering,
+}
+
+/// Per-subchannel audio extractor - DAB+ or DAB, depending on the signalled codec.
+#[derive(Debug)]
+pub enum AudioExtractor {
+    Aac(AacpExctractor),
+    Mp2(Mp2Extractor),
+}
+
+impl AudioExtractor {
+    pub fn new(scid: u8, codec: AudioCodec) -> Self {
+        match codec {
+            AudioCodec::Aac => AudioExtractor::Aac(AacpExctractor::new(scid)),
+            AudioCodec::Mp2 => AudioExtractor::Mp2(Mp2Extractor::new(scid)),
+        }
+    }
+
+    pub fn codec(&self) -> AudioCodec {
+        match self {
+            AudioExtractor::Aac(_) => AudioCodec::Aac,
+            AudioExtractor::Mp2(_) => AudioCodec::Mp2,
+        }
+    }
+
+    pub fn set_extract_pad(&mut self, extract_pad: bool) {
+        match self {
+            AudioExtractor::Aac(x) => x.extract_pad = extract_pad,
+            AudioExtractor::Mp2(x) => x.extract_pad = extract_pad,
+        }
+    }
+
+    pub async fn feed(&mut self, data: &[u8], f_len: usize) -> Result<FeedResult, FeedError> {
+        match self {
+            AudioExtractor::Aac(x) => x.feed(data, f_len).await,
+            AudioExtractor::Mp2(x) => x.feed(&data[..f_len.min(data.len())]),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -284,10 +354,10 @@ impl AacpExctractor {
             }
         }
 
-        let result: AacpResult =
-            AacpResult::new(self.scid, self.audio_format.clone(), self.au_frames.clone());
+        let result: AudioResult =
+            AudioResult::new(self.scid, self.audio_format.clone(), self.au_frames.clone());
 
-        emit_event(DabEvent::AacpFramesExtracted(result.clone()));
+        emit_event(DabEvent::AudioFramesExtracted(result.clone()));
 
         self.f_count = 0;
 

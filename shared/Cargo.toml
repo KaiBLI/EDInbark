@@ -13,6 +13,13 @@ base64 = "0.22.1"
 once_cell = "1.21.3"
 futures = "0.3.31"
 derive_more = { version = "2.0.1", features = ["debug"] }
+# MPEG Audio Layer II decoding (DAB) - pure Rust, also builds for wasm32
+symphonia = { version = "0.5.4", default-features = false, features = ["mp2"], optional = true }
+
+[features]
+default = []
+# enables `shared::mp2_decoder` (used by CLI and WASM to play DAB / MP2 services)
+mp2-decoder = ["dep:symphonia"]
 
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

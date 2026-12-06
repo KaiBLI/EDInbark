@@ -19,6 +19,7 @@ export interface ServiceComponent {
   subchannel_id?: number
   language?: string
   user_apps?: string[] // or Types.UserApplication if enum-based
+  audio_codec?: AudioCodec // signalled in FIG 0/2 (ASCTy)
 }
 
 export interface Service {
@@ -54,13 +55,20 @@ export interface SLS {
   height?: number
 }
 
-export interface AACSegment {
+// DAB+ AUs (kind 'aac') or DAB MPEG Audio Layer II frames (kind 'mp2')
+export interface AudioSegment {
   scid: number
-  audio_format: AudioFormat
+  audio_format?: AudioFormat
   frames: ArrayBuffer[]
 }
 
+/** @deprecated use AudioSegment */
+export type AACSegment = AudioSegment
+
+export type AudioCodec = 'aac' | 'mp2'
+
 export interface AudioFormat {
+  kind: AudioCodec
   sbr: boolean
   ps: boolean
   codec: string

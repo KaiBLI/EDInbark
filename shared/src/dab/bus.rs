@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use super::ensemble::Ensemble;
-use super::msc::AacpResult;
+use super::msc::AudioResult;
 use super::pad::dl::DlObject;
 use super::pad::mot::MotImage;
 use super::DabStats;
@@ -10,7 +10,8 @@ use super::DabStats;
 pub enum DabEvent {
     //
     EnsembleUpdated(Ensemble),
-    AacpFramesExtracted(AacpResult),
+    /// DAB+ (AAC) or DAB (MP2) frames - see `AudioResult::audio_format`
+    AudioFramesExtracted(AudioResult),
     //
     MotImageReceived(MotImage),
     DlObjectReceived(DlObject),

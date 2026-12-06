@@ -7,7 +7,7 @@ import { useBrowser } from './composables/browser'
 import settings from '@/settings'
 
 // TODO: how to import cross-package?
-import { EDI } from '../../wasm/pkg'
+import { EDI, Mp2Decoder } from '../../wasm/pkg'
 
 // import FAAD2Decoder from '@/decoder/faad2'
 import FAAD2Decoder from '@ohrstrom/faad2-wasm/faad2_decoder.js'
@@ -68,6 +68,21 @@ const resample = async (
   return resampledBuffer.getChannelData(0)
 }
 
+// synchronous linear upsampling by an integer ratio (e.g. MP2 24 kHz -> 48 kHz).
+// `prev` is the last sample of the previous chunk - keeps chunk boundaries continuous.
+const upsampleLinear = (input: Float32Array, ratio: number, prev: number): Float32Array => {
+  const output = new Float32Array(input.length * ratio)
+  let last = prev
+  for (let i = 0; i < input.length; i++) {
+    const cur = input[i]
+    for (let k = 0; k < ratio; k++) {
+      output[i * ratio + k] = last + ((cur - last) * (k + 1)) / ratio
+    }
+    last = cur
+  }
+  return output
+}
+
 interface Analyser {
   l: AnalyserNode
   r: AnalyserNode
@@ -82,6 +97,9 @@ class EDInburgh {
   gainFadeNode: GainNode | null = null
   decoder: FAAD2Decoder | AudioDecoder | null = null
   useFAAD2Decoder: boolean = true
+  // DAB (MPEG Audio Layer II) decoder - in WASM, as browsers can not decode MP2
+  mp2Decoder: Mp2Decoder | null = null
+  mp2Last: [number, number] = [0, 0]
   analyser: Analyser | null = null
   analyserReading = false
 
@@ -168,10 +186,12 @@ class EDInburgh {
       await this.updateDL(e.detail as Types.DL)
     })
 
-    edi.addEventListener('aac_segment', async (e: CustomEvent) => {
-      const aacSegment = e.detail as Types.AACSegment
+    edi.addEventListener('audio_segment', async (e: CustomEvent) => {
+      const segment = e.detail as Types.AudioSegment
 
-      this.setAudioFormat(aacSegment.scid, aacSegment.audio_format)
+      if (segment.audio_format) {
+        this.setAudioFormat(segment.scid, segment.audio_format)
+      }
 
       if (!this.decodeAudio) {
         return
@@ -182,12 +202,18 @@ class EDInburgh {
         return
       }
 
-      if (aacSegment.scid !== selected.scid) {
+      if (segment.scid !== selected.scid) {
         return
       }
 
-      aacSegment.frames.forEach((frame) => {
-        this.processAACSegment(new Uint8Array(frame))
+      const isMP2 = segment.audio_format?.kind === 'mp2'
+
+      segment.frames.forEach((frame) => {
+        if (isMP2) {
+          this.processMP2Frame(new Uint8Array(frame))
+        } else {
+          this.processAACSegment(new Uint8Array(frame))
+        }
       })
     })
 
@@ -400,15 +426,21 @@ class EDInburgh {
 
     this.decoder.reset()
 
-    const codec = 'mp4a.40.5'
-    const asc = new Uint8Array(audioFormat?.asc ?? [])
+    // DAB (MP2): decoded in WASM - nothing to configure on the AAC decoder
+    if (audioFormat?.kind === 'mp2') {
+      this.mp2Decoder?.reset()
+      this.mp2Last = [0, 0]
+    } else {
+      const codec = 'mp4a.40.5'
+      const asc = new Uint8Array(audioFormat?.asc ?? [])
 
-    await this.decoder.configure({
-      codec,
-      sampleRate: 48_000,
-      numberOfChannels: 2,
-      description: asc.buffer,
-    })
+      await this.decoder.configure({
+        codec,
+        sampleRate: 48_000,
+        numberOfChannels: 2,
+        description: asc.buffer,
+      })
+    }
 
     /* oxlint-disable unicorn/require-post-message-target-origin */
     this.workletNode.port.postMessage({
@@ -425,7 +457,7 @@ class EDInburgh {
     })
   }
 
-  async processAACSegment(aacSegment: Types.AACSegment): Promise<void> {
+  async processAACSegment(frame: Uint8Array): Promise<void> {
     if (!this.decoder) {
       console.info('decoder not initialized')
       return
@@ -444,7 +476,7 @@ class EDInburgh {
     const chunk = new EncodedAudioChunk({
       type: 'key',
       timestamp: this.audioContext.currentTime * 1e6,
-      data: aacSegment.buffer,
+      data: frame,
     })
 
     try {
@@ -452,6 +484,59 @@ class EDInburgh {
     } catch (err) {
       console.warn('Decoder error:', err)
       // await this.resetAudioDecoder()
+    }
+  }
+
+  processMP2Frame(frame: Uint8Array): void {
+    if (!this.audioContext) {
+      console.info('context not initialized')
+      return
+    }
+
+    if (!this.decodeAudio) {
+      return
+    }
+
+    if (!this.mp2Decoder) {
+      this.mp2Decoder = new Mp2Decoder()
+    }
+
+    let interleaved: Float32Array
+    try {
+      interleaved = this.mp2Decoder.decode(frame)
+    } catch (err) {
+      console.warn('MP2 decoder error:', err)
+      return
+    }
+
+    const channels = this.mp2Decoder.channels
+    const sampleRate = this.mp2Decoder.samplerate
+    if (!channels || !interleaved.length) {
+      return
+    }
+
+    // deinterleave (mono is duplicated to L/R)
+    const numFrames = interleaved.length / channels
+    const rightOffset = channels > 1 ? 1 : 0
+    let left = new Float32Array(numFrames)
+    let right = new Float32Array(numFrames)
+    for (let i = 0; i < numFrames; i++) {
+      left[i] = interleaved[i * channels]
+      right[i] = interleaved[i * channels + rightOffset]
+    }
+
+    // integer ratio (24 kHz LSF -> 48 kHz): resample synchronously, keeping frame order
+    // and continuity across frames. other ratios fall back to playPCM's resampler.
+    const targetRate = this.audioContext.sampleRate
+    const ratio = targetRate / sampleRate
+    if (ratio > 1 && Number.isInteger(ratio)) {
+      const [lastL, lastR] = this.mp2Last
+      this.mp2Last = [left[numFrames - 1], right[numFrames - 1]]
+      left = upsampleLinear(left, ratio, lastL)
+      right = upsampleLinear(right, ratio, lastR)
+      this.playPCM([left, right], targetRate)
+    } else {
+      this.playPCM([left, right], sampleRate)
     }
   }
 
@@ -476,8 +561,13 @@ class EDInburgh {
       }
     }
 
-    const sampleRate = audioData.sampleRate
-    // const sampleRate = 32_000
+    await this.playPCM(pcmData, audioData.sampleRate)
+  }
+
+  async playPCM(pcmData: Float32Array[], sampleRate: number): Promise<void> {
+    if (!this.workletNode || !this.audioContext) {
+      return
+    }
 
     if (sampleRate !== this.audioContext.sampleRate) {
       // console.warn('EDInburgh: sample rate mismatch', audioData.sampleRate, this.audioContext.sampleRate)

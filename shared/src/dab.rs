@@ -2,6 +2,7 @@ pub mod bus;
 mod ensemble;
 mod fic;
 mod frame;
+pub mod mp2;
 pub mod msc;
 pub mod pad;
 mod tables;
@@ -11,24 +12,29 @@ pub use ensemble::{Ensemble, Subchannel};
 use frame::Frame;
 use frame::Tag;
 use log;
-use msc::{AacpExctractor, FeedResult};
+use msc::{AudioCodec, AudioExtractor, FeedResult};
 use serde::Serialize;
 
 use bus::{emit_event, DabEvent};
 
+/// A single audio frame: DAB+ AU or DAB (MP2) frame, see `codec`.
 #[derive(Debug, Serialize)]
-pub struct AacpFrame {
+pub struct AudioFrame {
     pub scid: u8,
+    pub codec: AudioCodec,
     pub data: Vec<u8>,
 }
 
-impl AacpFrame {
-    pub fn from_bytes(scid: u8, data: Vec<u8>) -> Self {
-        AacpFrame { scid, data }
+/// Kept for compatibility - frames are no longer AAC only.
+pub type AacpFrame = AudioFrame;
+
+impl AudioFrame {
+    pub fn from_bytes(scid: u8, codec: AudioCodec, data: Vec<u8>) -> Self {
+        AudioFrame { scid, codec, data }
     }
 }
 
-impl Drop for AacpFrame {
+impl Drop for AudioFrame {
     fn drop(&mut self) {
         self.data.clear();
     }
@@ -37,14 +43,14 @@ impl Drop for AacpFrame {
 #[derive(Debug)]
 pub struct DabSubchannel {
     scid: u8,
-    audio_extractor: AacpExctractor,
+    audio_extractor: AudioExtractor,
 }
 
 impl DabSubchannel {
-    pub fn new(scid: u8) -> Self {
+    pub fn new(scid: u8, codec: AudioCodec) -> Self {
         DabSubchannel {
             scid,
-            audio_extractor: AacpExctractor::new(scid),
+            audio_extractor: AudioExtractor::new(scid, codec),
         }
     }
 }
@@ -82,7 +88,7 @@ impl DabStats {
 
 pub type EnsembleUpdateCallback = Box<dyn FnMut(&Ensemble) + Send>;
 
-pub type AacpSegmentCallback = Box<dyn FnMut(&AacpFrame) + Send>;
+pub type AacpSegmentCallback = Box<dyn FnMut(&AudioFrame) + Send>;
 
 #[derive(Debug)]
 pub struct DabSource {
@@ -128,7 +134,7 @@ impl DabSource {
                             }
                         }
 
-                        // AAC-segments
+                        // MSC subchannel data (DAB+ superframe / DAB MP2 slices)
                         Tag::Est(tag) => {
                             let scid = tag.value[0] >> 2;
 
@@ -147,11 +153,30 @@ impl DabSource {
                                 );
                             }
 
-                            let sc = match self.subchannels.iter_mut().find(|x| x.scid == scid) {
-                                Some(sc) => sc,
+                            // the extractor depends on the codec signalled in FIG 0/2 (ASCTy).
+                            // until it is known (or for non-audio subchannels) data is skipped.
+                            let Some(codec) = self.ensemble.audio_codec(scid) else {
+                                continue;
+                            };
+
+                            let sc = match self.subchannels.iter_mut().position(|x| x.scid == scid)
+                            {
+                                Some(idx) => {
+                                    let sc = &mut self.subchannels[idx];
+                                    if sc.audio_extractor.codec() != codec {
+                                        log::info!(
+                                            "SubCh {}: audio codec changed to {:?}",
+                                            scid,
+                                            codec
+                                        );
+                                        *sc = DabSubchannel::new(scid, codec);
+                                        sc.audio_extractor.set_extract_pad(self.scid == scid);
+                                    }
+                                    sc
+                                }
                                 None => {
-                                    let mut sc = DabSubchannel::new(scid);
-                                    sc.audio_extractor.extract_pad = self.scid == scid;
+                                    let mut sc = DabSubchannel::new(scid, codec);
+                                    sc.audio_extractor.set_extract_pad(self.scid == scid);
                                     self.subchannels.push(sc);
                                     self.subchannels.last_mut().unwrap()
                                 }
@@ -169,9 +194,9 @@ impl DabSource {
 
                                     // audio frames
                                     for frame in r.frames {
-                                        let aac_frame = AacpFrame::from_bytes(scid, frame);
+                                        let audio_frame = AudioFrame::from_bytes(scid, codec, frame);
                                         if let Some(ref mut callback) = self.on_aac_segment {
-                                            callback(&aac_frame);
+                                            callback(&audio_frame);
                                         }
                                     }
                                 }

@@ -17,7 +17,7 @@ The architecture of EDInburgh is designed to be modular and extensible, allowing
 - [Core Library](shared/): The foundation for all DAB-related functionality, implemented in Rust.
 - [CLI Application](cli/): A command-line interface for interacting with the DAB core library, providing tools for monitoring and introspecting DAB+ infrastructure.
 - [WASM Build](wasm/): A WebAssembly version of the DAB core library, enabling browser-based applications to leverage DAB+ functionality.
-- [Web UI](web-ui/): A web-based user interface for playing DAB+ services and displaying DL and MOT information.
+- [Web UI](web-ui/): A web-based user interface for playing DAB+ and DAB (MP2) services and displaying DL and MOT information.
 
 ### Auxiliary Components
 
@@ -125,7 +125,7 @@ EDInburgh (partly) implements the following DAB+ related ETSI standards:
 
 ### General
 
-- ETSI EN 300 401 - DAB system
+- ETSI EN 300 401 - DAB system (incl. DAB / MPEG Audio Layer II audio)
 - ETSI TS 102 563 - DAB+ audio
 - ETSI TS 102 693 - EDI
 

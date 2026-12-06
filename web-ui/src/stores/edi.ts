@@ -125,8 +125,9 @@ export const useEDIStore = defineStore('edi', () => {
 
   const setAudioFormat = async (scid: number, val: Types.AudioFormat) => {
     // console.debug('STORE: setAudioFormat', scid, val)
-    // NOTE: i assume this does not change (at least not in the same session)
-    if (!audioFormats.value.has(scid)) {
+    // NOTE: i assume this does not change (at least not in the same session),
+    // except for a switch between DAB (MP2) and DAB+ (AAC)
+    if (audioFormats.value.get(scid)?.kind !== val.kind) {
       audioFormats.value.set(scid, val)
     }
   }

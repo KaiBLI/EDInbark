@@ -150,6 +150,8 @@ pub struct Fig0_2 {
 pub struct ServiceComponent {
     pub sid: u16,
     pub tmid: u8,
+    /// ASCTy (TMId 0) / DSCTy (TMId 1) - 6 bits. Meaningless for TMId 3 (packet mode).
+    pub ascty: u8,
     pub scid: u8,
     pub primary: bool,
     pub ca: bool,
@@ -180,21 +182,22 @@ impl Fig0_2 {
                 }
 
                 let tmid = (data[offset] & 0xC0) >> 6; // transport Mechanism ID
-                let _ascty = data[offset] & 0x3F; // audio Service Type (ignored)
+                let ascty = data[offset] & 0x3F; // audio / data service component type
                 let scid = data[offset + 1] >> 2; // subchannel ID
                 let primary = (data[offset + 1] & 0x02) != 0; // primary component flag
                 let ca = (data[offset + 1] & 0x01) != 0; // conditional Access flag
                 offset += 2;
 
-                // astci  0: DAB
-                // ascti 63: DAB+
-                // log::debug!("ASCTI: {}", ascty);
+                // ASCTy (TMId 0 only):
+                //  0: DAB  (MPEG-1/2 Audio Layer II)
+                // 63: DAB+ (HE-AAC v2)
 
                 // ignore CA (Conditional Access) components
                 if !ca {
                     services.push(ServiceComponent {
                         sid,
                         tmid,
+                        ascty,
                         scid,
                         primary,
                         ca,

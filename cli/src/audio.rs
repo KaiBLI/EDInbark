@@ -2,7 +2,8 @@ use cpal::traits::HostTrait;
 use derive_more::Debug;
 use faad2::{version, Decoder};
 use rodio::{buffer::SamplesBuffer, OutputStream, OutputStreamBuilder, Sink};
-use shared::dab::msc::{AacpResult, AudioFormat};
+use shared::dab::msc::{AudioCodec, AudioFormat, AudioResult};
+use shared::mp2_decoder::Mp2Decoder;
 use std::io::Error;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -109,13 +110,32 @@ impl AudioLevels {
     }
 }
 
+/// DAB+ (faad2) or DAB (MPEG Audio Layer II) decoder
+enum CodecDecoder {
+    Aac(Decoder),
+    Mp2(Mp2Decoder),
+}
+
+impl CodecDecoder {
+    fn new(audio_format: &AudioFormat) -> Result<Self, Error> {
+        match audio_format.kind {
+            AudioCodec::Aac => Decoder::new(&audio_format.asc)
+                .map(CodecDecoder::Aac)
+                .map_err(|_| Error::other("AAC decoder error")),
+            AudioCodec::Mp2 => Mp2Decoder::new()
+                .map(CodecDecoder::Mp2)
+                .map_err(|e| Error::other(format!("MP2 decoder error: {}", e))),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct AudioDecoder {
     scid: u8,
     asc: Vec<u8>,
     audio_format: AudioFormat,
     #[debug(skip)]
-    decoder: Decoder,
+    decoder: CodecDecoder,
     #[debug(skip)]
     _stream: OutputStream,
     #[debug(skip)]
@@ -138,7 +158,8 @@ impl AudioDecoder {
         tx: UnboundedSender<AudioEvent>,
     ) -> Self {
         let asc = initial_audio_format.asc.clone();
-        let decoder = Decoder::new(&asc).expect("Failed to create initial decoder");
+        let decoder =
+            CodecDecoder::new(&initial_audio_format).expect("Failed to create initial decoder");
 
         tracing::debug!("Audio format: {}", initial_audio_format);
 
@@ -183,16 +204,12 @@ impl AudioDecoder {
             "Reconfiguring audio decoder for format: {:?}",
             new_audio_format
         );
-        match Decoder::new(&new_audio_format.asc) {
-            Ok(new_decoder) => {
-                self.decoder = new_decoder;
-                self.audio_format = new_audio_format.clone();
-                self.asc = new_audio_format.asc.clone();
-                self.sink.lock().unwrap().stop();
-                Ok(())
-            }
-            Err(_e) => Err(std::io::Error::other("Decoder error")),
-        }
+        let new_decoder = CodecDecoder::new(new_audio_format)?;
+        self.decoder = new_decoder;
+        self.audio_format = new_audio_format.clone();
+        self.asc = new_audio_format.asc.clone();
+        self.sink.lock().unwrap().stop();
+        Ok(())
     }
 
     /*
@@ -201,7 +218,7 @@ impl AudioDecoder {
     }
     */
 
-    pub fn feed(&mut self, aac_result: &AacpResult) {
+    pub fn feed(&mut self, aac_result: &AudioResult) {
         if let Some(new_audio_format) = &aac_result.audio_format {
             if new_audio_format != &self.audio_format && self.reconfigure(new_audio_format).is_err()
             {
@@ -247,23 +264,46 @@ impl AudioDecoder {
     }
 
     pub fn feed_au(&mut self, au_data: &[u8]) {
-        match self.decoder.decode(au_data) {
-            Ok(r) => {
-                self.sink.lock().unwrap().append(SamplesBuffer::new(
-                    r.channels as u16,
-                    r.sample_rate as u32,
-                    r.samples,
-                ));
-
-                self.levels.feed(r.channels, r.samples);
-
-                if let Err(e) = self.tx.send(AudioEvent::LevelsUpdated(self.levels.clone())) {
-                    tracing::warn!("Could not send AudioEvent update: {:?}", e);
+        // decode first (the faad2 result borrows the decoder), then play
+        let decoded: Option<(usize, u32, Vec<f32>)> = match &mut self.decoder {
+            CodecDecoder::Aac(decoder) => match decoder.decode(au_data) {
+                Ok(r) => Some((r.channels, r.sample_rate as u32, r.samples.to_vec())),
+                Err(e) => {
+                    tracing::error!("DEC: {}", e);
+                    None
                 }
-            }
-            Err(e) => {
-                tracing::error!("DEC: {}", e);
-            }
+            },
+            CodecDecoder::Mp2(decoder) => match decoder.decode(au_data) {
+                // upmix mono, so playback & level meters behave like stereo
+                Ok(r) if r.channels == 1 => Some((
+                    2,
+                    r.samplerate,
+                    r.samples.iter().flat_map(|&s| [s, s]).collect(),
+                )),
+                Ok(r) => Some((r.channels, r.samplerate, r.samples)),
+                Err(e) => {
+                    tracing::error!("DEC (MP2): {}", e);
+                    None
+                }
+            },
+        };
+
+        if let Some((channels, sample_rate, samples)) = decoded {
+            self.play(channels, sample_rate, samples);
+        }
+    }
+
+    fn play(&mut self, channels: usize, sample_rate: u32, samples: Vec<f32>) {
+        self.levels.feed(channels, &samples);
+
+        self.sink.lock().unwrap().append(SamplesBuffer::new(
+            channels as u16,
+            sample_rate,
+            samples,
+        ));
+
+        if let Err(e) = self.tx.send(AudioEvent::LevelsUpdated(self.levels.clone())) {
+            tracing::warn!("Could not send AudioEvent update: {:?}", e);
         }
     }
 }

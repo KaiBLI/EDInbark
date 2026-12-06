@@ -276,14 +276,28 @@ impl PadDecoder {
             mot_decoder: MotDecoder::new(scid),
         }
     }
+    /// Feed PAD with an X-PAD of exactly known length (DAB+: taken from the AU's
+    /// data stream element). The announced X-PAD length must match.
     pub fn feed(&mut self, fpad_bytes: &[u8], xpad_bytes: &[u8]) {
+        let used_xpad_len = xpad_bytes.len().min(64);
+        let xpad: Vec<u8> = xpad_bytes[..used_xpad_len].iter().rev().copied().collect();
+        self.feed_reversed(fpad_bytes, xpad, true);
+    }
+
+    /// Feed PAD where the X-PAD length is *not* known up front (DAB / MPEG Audio
+    /// Layer II): `xpad_region` holds the bytes immediately preceding the
+    /// ScF-CRC (in frame order). The X-PAD is right-aligned in that region, its
+    /// actual length is derived from the contents indicator(s).
+    pub fn feed_unbounded(&mut self, fpad_bytes: &[u8], xpad_region: &[u8]) {
+        let xpad: Vec<u8> = xpad_region.iter().rev().copied().collect();
+        self.feed_reversed(fpad_bytes, xpad, false);
+    }
+
+    fn feed_reversed(&mut self, fpad_bytes: &[u8], mut xpad: Vec<u8>, exact_len: bool) {
         if fpad_bytes.len() < 2 {
             log::warn!("PadDecoder: Missing FPAD bytes");
             return;
         }
-
-        let used_xpad_len = xpad_bytes.len().min(64);
-        let xpad: Vec<u8> = xpad_bytes[..used_xpad_len].iter().rev().copied().collect();
 
         let fpad_type = fpad_bytes[0] >> 6;
         let xpad_ind = (fpad_bytes[0] & 0x30) >> 4;
@@ -325,6 +339,10 @@ impl PadDecoder {
 
         let payload_len: usize = ci_list.iter().map(|ci| ci.len).sum();
         let announced_len = ci_header_len + payload_len;
+
+        if !exact_len && announced_len <= xpad.len() {
+            xpad.truncate(announced_len);
+        }
 
         if announced_len != xpad.len() {
             log::warn!(

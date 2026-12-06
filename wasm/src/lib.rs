@@ -11,6 +11,7 @@ use futures::StreamExt;
 
 use shared::dab::bus::{init_event_bus, DabEvent};
 use shared::dab::DabSource;
+use shared::mp2_decoder;
 use shared::utils;
 
 #[derive(Clone)]
@@ -50,9 +51,10 @@ impl EDI {
                         let data = to_value(&ensemble).unwrap();
                         Some(Self::create_event("ensemble_updated", &data))
                     }
-                    DabEvent::AacpFramesExtracted(aac) => {
-                        let data = to_value(&aac).unwrap();
-                        Some(Self::create_event("aac_segment", &data))
+                    DabEvent::AudioFramesExtracted(audio) => {
+                        // DAB+ AUs or DAB (MP2) frames - see `audio_format.kind`
+                        let data = to_value(&audio).unwrap();
+                        Some(Self::create_event("audio_segment", &data))
                     }
                     DabEvent::MotImageReceived(mot) => {
                         let data = to_value(&mot).unwrap();
@@ -107,5 +109,58 @@ impl EDI {
         self.event_target
             .remove_event_listener_with_callback(event, cb)
             .unwrap();
+    }
+}
+
+/// MPEG Audio Layer II decoder for DAB (non-plus) services.
+///
+/// Browsers (WebCodecs / faad2) can not decode MP2, so this is done in WASM.
+/// `decode()` returns interleaved f32 samples; `samplerate` / `channels`
+/// describe the last decoded frame.
+#[wasm_bindgen]
+pub struct Mp2Decoder {
+    inner: mp2_decoder::Mp2Decoder,
+    samplerate: u32,
+    channels: usize,
+}
+
+#[wasm_bindgen]
+impl Mp2Decoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<Mp2Decoder, JsValue> {
+        let inner =
+            mp2_decoder::Mp2Decoder::new().map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Mp2Decoder {
+            inner,
+            samplerate: 0,
+            channels: 0,
+        })
+    }
+
+    /// Decode one complete MP2 frame into interleaved samples (Float32Array).
+    #[wasm_bindgen]
+    pub fn decode(&mut self, frame: &[u8]) -> Result<Vec<f32>, JsValue> {
+        let r = self
+            .inner
+            .decode(frame)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.samplerate = r.samplerate;
+        self.channels = r.channels;
+        Ok(r.samples)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn samplerate(&self) -> u32 {
+        self.samplerate
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    #[wasm_bindgen]
+    pub fn reset(&mut self) {
+        self.inner.reset();
     }
 }
