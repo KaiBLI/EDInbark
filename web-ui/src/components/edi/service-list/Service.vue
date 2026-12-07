@@ -38,13 +38,14 @@ const bitrate = computed(() => {
   return props.service?.audioFormat?.bitrate || props.service?.subchannel?.bitrate || null
 })
 
-// short format, e.g. "HE-AAC-v2 64k S" / "MP2 128k M"
+// short format, e.g. "HE-AAC-v2 64k S 48kHz" / "MP2 128k M 24kHz"
 const formatShort = computed(() => {
   const af = props.service?.audioFormat
   const parts: string[] = []
   if (af?.codec) parts.push(af.codec)
   if (bitrate.value) parts.push(`${bitrate.value}k`)
   if (af?.channels) parts.push(af.channels === 2 ? 'S' : 'M')
+  if (af?.samplerate) parts.push(`${af.samplerate}kHz`)
   return parts.join(' ')
 })
 
@@ -81,12 +82,13 @@ const formatTitle = computed(() => {
       </div>
       <div class="details">
         <HexValue class="sid" :value="service.sid" />
-        <span class="format" :title="formatTitle">
-          <span v-if="system" :class="['system', system === 'DAB+' ? 'dab-plus' : 'dab']">{{
-            system
-          }}</span>
-          <span>{{ formatShort || '-' }}</span>
-        </span>
+        <span class="format" :title="formatTitle">{{ formatShort || '-' }}</span>
+        <span
+          v-if="system"
+          :class="['system', system === 'DAB+' ? 'dab-plus' : 'dab']"
+          :title="formatTitle"
+          >{{ system }}</span
+        >
       </div>
     </div>
     <div class="sls">
@@ -180,23 +182,23 @@ const formatTitle = computed(() => {
       flex-direction: column;
 
       > .format {
-        display: flex;
-        align-items: center;
-        gap: 6px;
         white-space: nowrap;
         font-family: var(--t-family-mono);
         font-size: var(--t-fs-xs);
+      }
 
-        > .system {
-          padding: 1px 4px;
-          border-radius: var(--b-r-s);
-          border: 1px solid hsl(var(--c-mark));
+      > .system {
+        margin-top: 3px;
+        padding: 1px 4px;
+        font-family: var(--t-family-mono);
+        font-size: var(--t-fs-xs);
+        border-radius: var(--b-r-s);
+        border: 1px solid hsl(var(--c-mark));
 
-          // DAB+ filled, legacy DAB outlined
-          &.dab-plus {
-            background: hsl(var(--c-mark));
-            color: hsl(var(--c-mark-fg));
-          }
+        // DAB+ filled, legacy DAB outlined
+        &.dab-plus {
+          background: hsl(var(--c-mark));
+          color: hsl(var(--c-mark-fg));
         }
       }
     }
