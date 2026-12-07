@@ -5,7 +5,7 @@
 // certificate and passing the raw connection through to the HTTP server. So the
 // app, the /ws + /ensembles proxies, and HMR work on both.
 //
-// - HTTPS_PORT: port for HTTPS (default 3443, `0` disables it)
+// - port: passed in by vite.config.ts (443 or 3443, or HTTPS_PORT). `0` disables HTTPS
 // - certificate: `.certs/` (generated with openssl on first start, and again when
 //   the host's addresses change). delete the folder to force a new one.
 
@@ -76,7 +76,7 @@ export default function httpsMirror(options: Options = {}): Plugin {
     name: 'edinbark-https-mirror',
     apply: 'serve',
     configureServer(server) {
-      const port = options.port ?? Number(process.env.HTTPS_PORT ?? 3443)
+      const port = options.port ?? Number(process.env.HTTPS_PORT ?? 443)
       const httpServer = server.httpServer
       if (!port || !httpServer) return
 

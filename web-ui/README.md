@@ -6,12 +6,46 @@
 
 ```shell
 bun install
-bun dev # listens on 3001 (HTTP) and 3443 (HTTPS)
+bun dev # HTTP and HTTPS: 80 and 443 if allowed, otherwise 3001 and 3443
 ```
+
+The ports are chosen on start (and printed as `[ports] ...`):
+
+- **80 / 443** if they can be bound: on Linux when `net.ipv4.ip_unprivileged_port_start`
+  is 80 or lower (see below) or when running as root, and always on Windows / macOS
+- **3001 / 3443** otherwise
+
+Set `HTTP_PORT` / `HTTPS_PORT` to use specific ports, e.g.
+`HTTP_PORT=8080 HTTPS_PORT=8443 bun dev`.
+
+The dev server fails to start if a port is already in use (instead of moving to
+the next free one), so a leftover instance is noticed right away.
+
+#### Ports below 1024 (Linux)
+
+Ports 80 and 443 are privileged on Linux, so by default the dev server uses 3001 and
+3443. To use 80 and 443 as a normal user, either:
+
+- allow unprivileged users to bind from port 80 upwards (system-wide):
+
+  ```shell
+  sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
+  # persist across reboots
+  echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/50-unprivileged-ports.conf
+  ```
+
+- or give the JavaScript runtime that runs Vite the capability to bind them (has to be
+  repeated after updating it). This is not detected automatically, so set the ports
+  explicitly as well:
+
+  ```shell
+  sudo setcap 'cap_net_bind_service=+ep' "$(readlink -f "$(which node)")"
+  HTTP_PORT=80 HTTPS_PORT=443 bun dev
+  ```
 
 #### HTTPS
 
-The dev server also serves the UI over HTTPS on port `3443`. Mobile browsers need
+The dev server also serves the UI over HTTPS (port 443 or 3443, see above). Mobile browsers need
 HTTPS for some features, such as lock-screen media controls. It uses a self-signed
 certificate that is generated with `openssl` on first start in `.certs/` (gitignored),
 covering `localhost`, the host name and all of the host's IP addresses.
@@ -24,7 +58,7 @@ covering `localhost`, the host name and all of the host's IP addresses.
 
 ```shell
 # chrome wit separate profile (likely macOS only...)
-open -na 'Google Chrome' --args --user-data-dir="${PWD}/tmp/chrome-profile" 'http://localhost:3001'
+open -na 'Google Chrome' --args --user-data-dir="${PWD}/tmp/chrome-profile" 'http://localhost/'
 ```
 
 ### Frame Forwarder

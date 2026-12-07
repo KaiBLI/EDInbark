@@ -9,7 +9,7 @@
   },
   "homepage": "https://github.com/KaiBLI/EDInbark",
   "scripts": {
-    "dev": "vite --port 3001",
+    "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build",
