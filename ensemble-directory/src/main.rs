@@ -30,7 +30,8 @@ struct Args {
     #[arg(long = "scan-interval", default_value = "60")]
     scan_interval: u64,
 
-    /// Scan timeout, in seconds
+    /// Scan timeout, in seconds: for connecting and between reads. A scan ends after
+    /// twice this time at the latest (an incomplete ensemble is listed if identified)
     #[arg(long = "scan-timeout", default_value = "5")]
     scan_timeout: u64,
 

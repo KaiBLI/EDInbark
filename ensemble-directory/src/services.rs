@@ -210,11 +210,16 @@ async fn scan(endpoint: Endpoint, scan_timeout: u64) -> anyhow::Result<Directory
     let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<Ensemble>();
     let done_tx = Arc::new(Mutex::new(Some(done_tx)));
 
+    // last state of the ensemble - returned if it does not get complete in time
+    let latest: Arc<Mutex<Option<Ensemble>>> = Arc::new(Mutex::new(None));
+
     let mut source = DabSource::new(
         None,
         Some(Box::new({
             let done_tx = Arc::clone(&done_tx);
+            let latest = Arc::clone(&latest);
             move |ensemble: &Ensemble| {
+                *latest.lock().unwrap() = Some(ensemble.clone());
                 if ensemble.complete {
                     let mut guard = done_tx.lock().unwrap();
                     if let Some(tx) = guard.take() {
@@ -226,6 +231,12 @@ async fn scan(endpoint: Endpoint, scan_timeout: u64) -> anyhow::Result<Directory
         None,
     );
 
+    // overall limit per scan: an ensemble that keeps sending data but never gets
+    // "complete" (e.g. a service without label) must not block the scan round -
+    // results are only published once all endpoints are done.
+    let deadline_secs = scan_timeout * 2;
+    let deadline = time::Instant::now() + Duration::from_secs(deadline_secs);
+
     loop {
         tokio::select! {
             Ok(ensemble) = &mut done_rx => {
@@ -234,6 +245,25 @@ async fn scan(endpoint: Endpoint, scan_timeout: u64) -> anyhow::Result<Directory
                     host: endpoint.host.clone(),
                     port: endpoint.port,
                 });
+            }
+            _ = time::sleep_until(deadline) => {
+                let partial = latest.lock().unwrap().take();
+                match partial {
+                    // ensemble identified: list it, even if some services lack a label
+                    Some(ensemble) if ensemble.eid.is_some() && ensemble.label.is_some() => {
+                        let unlabelled = ensemble.services.iter().filter(|s| s.label.is_none()).count();
+                        tracing::warn!(
+                            "{}: ensemble not complete after {}s ({} service(s) without label) - listing it anyway",
+                            uri, deadline_secs, unlabelled
+                        );
+                        return Ok(DirectoryEnsemble {
+                            ensemble,
+                            host: endpoint.host.clone(),
+                            port: endpoint.port,
+                        });
+                    }
+                    _ => anyhow::bail!("{}: no ensemble identified within {}s", uri, deadline_secs),
+                }
             }
             ready = timeout(Duration::from_millis(timeout_ms), stream.ready(Interest::READABLE)) => {
                 match ready {
@@ -268,7 +298,7 @@ async fn scan(endpoint: Endpoint, scan_timeout: u64) -> anyhow::Result<Directory
                     }
                      }
                     Ok(Err(e)) => anyhow::bail!("Stream error: {}", e),
-                    Err(_) => anyhow::bail!("No data from stream for 5s"),
+                    Err(_) => anyhow::bail!("{}: no data from stream for {}s", uri, scan_timeout),
                 }
             }
         }
