@@ -24,6 +24,9 @@ interface Options {
   ensembleLabel: Ref<string | undefined>
   play: (sid: number) => Promise<void> | void
   stop: () => Promise<void> | void
+  // element that plays the actual audio (iOS). if given, it is used instead of
+  // the silent keepalive element.
+  mediaElement?: HTMLAudioElement | null
 }
 
 // 10 s of 8-bit mono silence (Chrome on Android ignores media shorter than 5 s)
@@ -59,11 +62,11 @@ export function useMediaSession(options: Options) {
   const supported = 'mediaSession' in navigator
   const ms = supported ? navigator.mediaSession : null
 
-  let keepalive: HTMLAudioElement | null = null
+  let keepalive: HTMLAudioElement | null = options.mediaElement ?? null
   let lastSid: number | null = null
 
   const activate = () => {
-    if (!supported) return
+    if (!supported && !keepalive) return
     if (!keepalive) {
       keepalive = new Audio(silentWavUrl())
       keepalive.loop = true

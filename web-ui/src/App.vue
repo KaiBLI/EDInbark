@@ -84,6 +84,22 @@ const upsampleLinear = (input: Float32Array, ratio: number, prev: number): Float
   return output
 }
 
+// iPhone / iPod / iPad (iPadOS reports itself as a Mac with touch)
+const isIOS = (): boolean =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+// Safari 16.4+ Audio Session API: declare media playback, so audio keeps playing
+// in the background and with the iOS ring / silent switch set to silent
+const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+if (audioSession) {
+  try {
+    audioSession.type = 'playback'
+  } catch (e) {
+    console.debug('EDInburgh: audio session type not set', e)
+  }
+}
+
 interface Analyser {
   l: AnalyserNode
   r: AnalyserNode
@@ -110,6 +126,12 @@ class EDInburgh {
 
   decodeAudio: boolean = false
   volume: number = 0
+
+  // iOS suspends Web Audio when Safari is in the background / the phone is locked,
+  // unless the audio is played by a media element. so there the output is routed
+  // through an <audio> element (MediaStream) instead of the context destination.
+  readonly elementOutput: boolean = isIOS()
+  readonly outputElement: HTMLAudioElement | null = this.elementOutput ? new Audio() : null
 
   // Store methods
   updateEnsemble: typeof useEDIStore.prototype.updateEnsemble
@@ -380,7 +402,22 @@ class EDInburgh {
     workletNode.connect(gainNode)
     gainNode.connect(gainFadeNode)
 
-    gainFadeNode.connect(audioContext.destination)
+    if (this.outputElement) {
+      const streamDestination = audioContext.createMediaStreamDestination()
+      gainFadeNode.connect(streamDestination)
+      this.outputElement.srcObject = streamDestination.stream
+    } else {
+      gainFadeNode.connect(audioContext.destination)
+    }
+
+    // iOS: the context gets suspended / "interrupted" (lock screen, calls, other
+    // apps). try to resume it whenever it stops while a service is playing.
+    audioContext.addEventListener('statechange', () => {
+      console.debug('EDInburgh: audio context state', audioContext.state)
+      if (audioContext.state !== 'running' && audioContext.state !== 'closed' && this.decodeAudio) {
+        audioContext.resume().catch(() => {})
+      }
+    })
 
     let decoder: FAAD2Decoder | AudioDecoder | null = null
 
@@ -623,6 +660,10 @@ class EDInburgh {
   async playService(sid: number): Promise<void> {
     console.debug('EDInburgh: play service', sid)
 
+    // called from a user gesture (or media session action): the context may be
+    // suspended (autoplay policy, or iOS after locking the phone)
+    this.resumeAudio()
+
     if (this.decodeAudio && sid === this.selectedService.value?.sid) {
       console.info('EDInburgh: already playing service', sid)
       return
@@ -633,6 +674,15 @@ class EDInburgh {
     }
     this.selectService(sid)
     this.decodeAudio = true
+  }
+
+  resumeAudio(): void {
+    if (this.audioContext && this.audioContext.state !== 'running') {
+      this.audioContext.resume().catch((e) => console.debug('EDInburgh: resume failed', e))
+    }
+    if (this.outputElement?.srcObject && this.outputElement.paused) {
+      this.outputElement.play().catch((e) => console.debug('EDInburgh: output play failed', e))
+    }
   }
 
   async stopService(): Promise<void> {
@@ -729,6 +779,15 @@ const mediaSession = useMediaSession({
   ensembleLabel: computed(() => ensemble.value?.label),
   play: (sid) => edinburgh.playService(sid),
   stop: () => edinburgh.stopService(),
+  // iOS: the element that plays the actual audio
+  mediaElement: edinburgh.outputElement,
+})
+
+// back in the foreground (e.g. phone unlocked): restart audio if it was stopped
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && edinburgh.decodeAudio) {
+    edinburgh.resumeAudio()
+  }
 })
 
 // UI play / stop go through the media session, so it is started from the user gesture
