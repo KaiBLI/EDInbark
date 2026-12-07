@@ -61,6 +61,8 @@ export const useEDIStore = defineStore('edi', () => {
           user_apps: comp.user_apps ?? [],
           subchannel: ensemble.value.subchannels.find((sc) => sc.id === comp.subchannel_id),
           audioFormat: audioFormats.value.get(comp.scid),
+          // signalled in FIC - known before the first audio frame arrives
+          audioCodec: comp.audio_codec,
           dl: dls.value.find((v) => v.scid === comp.scid),
           sls: sls.value.find((v) => v.scid === comp.scid),
           isPlaying: svc.sid === selectedSid.value && playerStore.state === 'playing',

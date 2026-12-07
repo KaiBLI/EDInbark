@@ -20,6 +20,45 @@ const isPlaying = computed(() => {
 const hasDlPlus = computed(() => {
   return (props.service?.dl?.dl_plus ?? []).length
 })
+
+// DAB (MP2) / DAB+ (AAC) - from the decoded audio format, or from FIC signalling
+// before the first audio frame arrived
+const system = computed(() => {
+  switch (props.service?.audioFormat?.kind ?? props.service?.audioCodec) {
+    case 'aac':
+      return 'DAB+'
+    case 'mp2':
+      return 'DAB'
+    default:
+      return null
+  }
+})
+
+const bitrate = computed(() => {
+  return props.service?.audioFormat?.bitrate || props.service?.subchannel?.bitrate || null
+})
+
+// short format, e.g. "HE-AAC-v2 64k S" / "MP2 128k M"
+const formatShort = computed(() => {
+  const af = props.service?.audioFormat
+  const parts: string[] = []
+  if (af?.codec) parts.push(af.codec)
+  if (bitrate.value) parts.push(`${bitrate.value}k`)
+  if (af?.channels) parts.push(af.channels === 2 ? 'S' : 'M')
+  return parts.join(' ')
+})
+
+// full format as tooltip
+const formatTitle = computed(() => {
+  const af = props.service?.audioFormat
+  const parts: string[] = []
+  if (system.value) parts.push(system.value)
+  if (af?.codec) parts.push(af.codec)
+  if (bitrate.value) parts.push(`${bitrate.value} kbit/s`)
+  if (af?.samplerate) parts.push(`${af.samplerate} kHz`)
+  if (af?.channels) parts.push(af.channels === 2 ? 'stereo' : 'mono')
+  return parts.join(' · ')
+})
 </script>
 
 <template>
@@ -42,7 +81,12 @@ const hasDlPlus = computed(() => {
       </div>
       <div class="details">
         <HexValue class="sid" :value="service.sid" />
-        <span v-text="service.audioFormat?.codec ?? '-'" />
+        <span class="format" :title="formatTitle">
+          <span v-if="system" :class="['system', system === 'DAB+' ? 'dab-plus' : 'dab']">{{
+            system
+          }}</span>
+          <span>{{ formatShort || '-' }}</span>
+        </span>
       </div>
     </div>
     <div class="sls">
@@ -134,6 +178,27 @@ const hasDlPlus = computed(() => {
       display: flex;
       align-items: flex-end;
       flex-direction: column;
+
+      > .format {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        font-family: var(--t-family-mono);
+        font-size: var(--t-fs-xs);
+
+        > .system {
+          padding: 1px 4px;
+          border-radius: var(--b-r-s);
+          border: 1px solid hsl(var(--c-mark));
+
+          // DAB+ filled, legacy DAB outlined
+          &.dab-plus {
+            background: hsl(var(--c-mark));
+            color: hsl(var(--c-mark-fg));
+          }
+        }
+      }
     }
   }
   > .sls {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Ref, ComputedRef } from 'vue'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useStorage } from '@vueuse/core'
 import { useBrowser } from './composables/browser'
+import { useMediaSession } from './composables/mediaSession'
 import settings from '@/settings'
 
 // TODO: how to import cross-package?
@@ -717,6 +718,23 @@ const edinburgh = new EDInburgh({
   playerVolume,
 })
 
+// lock screen / notification / media key controls
+const { services, ensemble } = storeToRefs(ediStore)
+const { state: playerState } = storeToRefs(playerStore)
+
+const mediaSession = useMediaSession({
+  service: selectedService,
+  services,
+  state: playerState,
+  ensembleLabel: computed(() => ensemble.value?.label),
+  play: (sid) => edinburgh.playService(sid),
+  stop: () => edinburgh.stopService(),
+})
+
+// UI play / stop go through the media session, so it is started from the user gesture
+const playService = (sid: number) => mediaSession.play(sid)
+const stopService = () => mediaSession.stop()
+
 /*
 const connect = async (conn: { host: string, port: number }) => {
   await edinburgh.connect(conn)
@@ -789,7 +807,7 @@ const toggleEnsembleDiscovery = () => {
         </div>
       </template>
       <template #sub-content>
-        <ServiceTable v-if="serviceTableExpanded" @select="(sid) => edinburgh.playService(sid)" />
+        <ServiceTable v-if="serviceTableExpanded" @select="(sid) => playService(sid)" />
         <EnsembleDiscovery v-if="ensembleDiscoveryExpanded" @select="selectEnsemble" />
       </template>
     </Panel>
@@ -800,9 +818,9 @@ const toggleEnsembleDiscovery = () => {
 
     <Panel class="service-list">
       <ServiceList
-        @play="(sid) => edinburgh.playService(sid)"
-        @select="(sid) => edinburgh.playService(sid)"
-        @stop="() => edinburgh.stopService()"
+        @play="(sid) => playService(sid)"
+        @select="(sid) => playService(sid)"
+        @stop="() => stopService()"
       />
     </Panel>
 

@@ -26,9 +26,10 @@ export interface Service {
   sid: number
   label?: string
   short_label?: string
-  // subchannel?: Subchannel
+  subchannel?: Subchannel
   components: ServiceComponent[]
   audioFormat?: AudioFormat
+  audioCodec?: AudioCodec
   isPlaying: boolean
   dl?: DL
   sls?: SLS
