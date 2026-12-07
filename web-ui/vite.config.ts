@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import wasm from "vite-plugin-wasm"
+import httpsMirror from './vite.config.https'
 // import vueDevTools from 'vite-plugin-vue-devtools'
 
 // https://vite.dev/config/
@@ -12,6 +13,8 @@ export default defineConfig({
     vue(),
     vueJsx(),
     wasm(),
+    // dev server: HTTPS (self-signed) on HTTPS_PORT (3443) in addition to HTTP
+    httpsMirror(),
     // vueDevTools(),
   ],
   assetsInclude: ['**/*.wasm'],

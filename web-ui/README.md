@@ -6,8 +6,21 @@
 
 ```shell
 bun install
-bun dev # listens on 3001
+bun dev # listens on 3001 (HTTP) and 3443 (HTTPS)
 ```
+
+#### HTTPS
+
+The dev server also serves the UI over HTTPS on port `3443`. Mobile browsers need
+HTTPS for some features, such as lock-screen media controls. It uses a self-signed
+certificate that is generated with `openssl` on first start in `.certs/` (gitignored),
+covering `localhost`, the host name and all of the host's IP addresses.
+
+- Set `HTTPS_PORT` to change the port, or `HTTPS_PORT=0` to disable HTTPS.
+- Delete `.certs/` to generate a new certificate. This happens automatically when the
+  host's IP addresses change.
+- Browsers will warn about the certificate. Accept it once per device, or install
+  `.certs/cert.pem` as a trusted certificate on the device.
 
 ```shell
 # chrome wit separate profile (likely macOS only...)
