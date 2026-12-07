@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(h.samplerate, 48_000);
         // 24 ms @ 128 kbit/s = 384 bytes = one logical frame
         assert_eq!(h.frame_len(), 384);
-        assert_eq!(h.scf_crc_len(), 2); // 64 kbit/s per channel
+        assert_eq!(h.scf_crc_len(), 4); // 64 kbit/s per channel (>= 56)
     }
 
     #[test]
