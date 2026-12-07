@@ -36,7 +36,7 @@ const FRAMES_PER_RESULT: usize = 5;
 const BITRATES_MPEG1_L2: [u16; 15] = [
     0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
 ];
-const BITRATES_MPEG2_L2: [u16; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+pub(crate) const BITRATES_MPEG2_L2: [u16; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 const SAMPLERATES_MPEG1: [u32; 3] = [44_100, 48_000, 32_000];
 const SAMPLERATES_MPEG2: [u32; 3] = [22_050, 24_000, 16_000];
 
