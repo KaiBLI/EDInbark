@@ -12,6 +12,7 @@ import { EDI, Mp2Decoder } from '../../wasm/pkg'
 
 // import FAAD2Decoder from '@/decoder/faad2'
 import FAAD2Decoder from '@ohrstrom/faad2-wasm/faad2_decoder.js'
+import { Upsampler } from '@/decoder/upsampler'
 
 import type * as Types from '@/types'
 
@@ -69,21 +70,6 @@ const resample = async (
   return resampledBuffer.getChannelData(0)
 }
 
-// synchronous linear upsampling by an integer ratio (e.g. MP2 24 kHz -> 48 kHz).
-// `prev` is the last sample of the previous chunk - keeps chunk boundaries continuous.
-const upsampleLinear = (input: Float32Array, ratio: number, prev: number): Float32Array => {
-  const output = new Float32Array(input.length * ratio)
-  let last = prev
-  for (let i = 0; i < input.length; i++) {
-    const cur = input[i]
-    for (let k = 0; k < ratio; k++) {
-      output[i * ratio + k] = last + ((cur - last) * (k + 1)) / ratio
-    }
-    last = cur
-  }
-  return output
-}
-
 // iPhone / iPod / iPad (iPadOS reports itself as a Mac with touch)
 const isIOS = (): boolean =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -116,7 +102,8 @@ class EDInburgh {
   useFAAD2Decoder: boolean = true
   // DAB (MPEG Audio Layer II) decoder - in WASM, as browsers can not decode MP2
   mp2Decoder: Mp2Decoder | null = null
-  mp2Last: [number, number] = [0, 0]
+  // L/R upsamplers for MP2 at a lower rate than the context (24 kHz LSF -> 48 kHz)
+  mp2Upsamplers: [Upsampler, Upsampler] | null = null
   analyser: Analyser | null = null
   analyserReading = false
 
@@ -467,7 +454,7 @@ class EDInburgh {
     // DAB (MP2): decoded in WASM - nothing to configure on the AAC decoder
     if (audioFormat?.kind === 'mp2') {
       this.mp2Decoder?.reset()
-      this.mp2Last = [0, 0]
+      this.mp2Upsamplers?.forEach((u) => u.reset())
     } else {
       const codec = 'mp4a.40.5'
       const asc = new Uint8Array(audioFormat?.asc ?? [])
@@ -568,10 +555,14 @@ class EDInburgh {
     const targetRate = this.audioContext.sampleRate
     const ratio = targetRate / sampleRate
     if (ratio > 1 && Number.isInteger(ratio)) {
-      const [lastL, lastR] = this.mp2Last
-      this.mp2Last = [left[numFrames - 1], right[numFrames - 1]]
-      left = upsampleLinear(left, ratio, lastL)
-      right = upsampleLinear(right, ratio, lastR)
+      let upsamplers = this.mp2Upsamplers
+      if (!upsamplers || upsamplers[0].ratio !== ratio) {
+        upsamplers = [new Upsampler(ratio), new Upsampler(ratio)]
+        this.mp2Upsamplers = upsamplers
+      }
+      const [upL, upR] = upsamplers
+      left = upL.process(left)
+      right = upR.process(right)
       this.playPCM([left, right], targetRate)
     } else {
       this.playPCM([left, right], sampleRate)
