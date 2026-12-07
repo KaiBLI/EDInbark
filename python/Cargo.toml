@@ -1,10 +1,10 @@
 [package]
-name = "edinburgh-pyo3"
+name = "edinbark-pyo3"
 version = "0.0.1"
 edition = "2021"
 
 [lib]
-name = "edinburgh"
+name = "edinbark"
 crate-type = ["cdylib"]
 
 [dependencies]

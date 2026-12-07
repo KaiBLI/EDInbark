@@ -1,4 +1,4 @@
-# EDInburgh WASM Module
+# EDInbark WASM Module
 
 WASM build of the shared [EDI library](../shared).
 

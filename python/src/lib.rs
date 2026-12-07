@@ -163,7 +163,7 @@ impl DabEventHandler {
 }
 
 #[pymodule]
-fn edinburgh(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn edinbark(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<EDI>()?;
     Ok(())
 }

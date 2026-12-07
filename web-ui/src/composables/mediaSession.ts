@@ -1,7 +1,7 @@
 // Media Session integration: lock screen / notification / media key controls.
 //
 // Browsers only show media controls for pages that play an HTML media element.
-// EDInburgh plays through the Web Audio API, so a silent, looping <audio> element
+// EDInbark plays through the Web Audio API, so a silent, looping <audio> element
 // is played alongside it to "own" the media session. It has to be started from a
 // user gesture (play click, or a media session action) - see `activate()`.
 

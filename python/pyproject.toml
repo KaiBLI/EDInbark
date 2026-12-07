@@ -3,7 +3,7 @@ requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "edinburgh"
+name = "edinbark"
 requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Rust",

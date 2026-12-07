@@ -1,8 +1,8 @@
 [package]
-name = "edinburgh"
+name = "edinbark"
 version = "0.0.1"
 edition = "2021"
-default-run = "edinburgh"
+default-run = "edinbark"
 
 [features]
 default = []
@@ -29,5 +29,5 @@ tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
 anyhow = "1.0.99"
 
 [[bin]]
-name = "edinburgh"
+name = "edinbark"
 path = "src/main.rs"

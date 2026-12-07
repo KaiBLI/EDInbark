@@ -1,5 +1,5 @@
 [package]
-name = "edinburgh-frame-forwarder"
+name = "edinbark-frame-forwarder"
 version = "0.0.1"
 edition = "2021"
 description = "Websocket proxy-server that extracts EDI AF-frames from TCP stream."
@@ -17,5 +17,5 @@ tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
 
 [[bin]]
-name = "edinburgh-frame-forwarder"
+name = "edinbark-frame-forwarder"
 path = "src/main.rs"

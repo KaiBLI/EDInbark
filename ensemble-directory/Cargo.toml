@@ -1,5 +1,5 @@
 [package]
-name = "edinburgh-ensemble-directory"
+name = "edinbark-ensemble-directory"
 version = "0.0.1"
 edition = "2021"
 description = "Ensemble directory service"
@@ -20,5 +20,5 @@ futures = "0.3.31"
 tower-http = { version = "0.6.6", features = ["cors"] }
 
 [[bin]]
-name = "edinburgh-ensemble-directory"
+name = "edinbark-ensemble-directory"
 path = "src/main.rs"

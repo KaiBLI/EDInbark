@@ -31,14 +31,14 @@ COPY frame-forwarder ./frame-forwarder
 
 RUN cd frame-forwarder && \
     cargo build --release && \
-    cp target/release/edinburgh-frame-forwarder /usr/local/bin/
+    cp target/release/edinbark-frame-forwarder /usr/local/bin/
 
 # directory service
 COPY ensemble-directory ./ensemble-directory
 
 RUN cd ensemble-directory && \
     cargo build --release && \
-    cp target/release/edinburgh-ensemble-directory /usr/local/bin/
+    cp target/release/edinbark-ensemble-directory /usr/local/bin/
 
 # wasm module
 COPY wasm ./wasm
@@ -73,8 +73,8 @@ RUN set -eux && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=rs-builder /usr/local/bin/edinburgh-frame-forwarder /usr/local/bin/
-COPY --from=rs-builder /usr/local/bin/edinburgh-ensemble-directory /usr/local/bin/
+COPY --from=rs-builder /usr/local/bin/edinbark-frame-forwarder /usr/local/bin/
+COPY --from=rs-builder /usr/local/bin/edinbark-ensemble-directory /usr/local/bin/
 
 COPY --from=bun-builder /demo/web-ui/dist ./dist
 

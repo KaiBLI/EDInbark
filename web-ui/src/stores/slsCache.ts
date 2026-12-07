@@ -24,7 +24,14 @@ export interface CachedSLS {
 // entries not refreshed within this time are removed
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
-const store = createStore('edinburgh-sls', 'images')
+const store = createStore('edinbark-sls', 'images')
+
+// cache database from before the rename (EDInburgh): remove it
+try {
+  indexedDB.deleteDatabase('edinburgh-sls')
+} catch {
+  // IndexedDB not available
+}
 
 const keyFor = (eid: number, sid: number) => `${eid}:${sid}`
 

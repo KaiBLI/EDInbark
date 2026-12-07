@@ -18,11 +18,11 @@ clean:
 clippy:
 	cargo clippy \
 	  --workspace \
-	  --exclude edinburgh-wasm \
-	  --exclude edinburgh-pyo3 \
+	  --exclude edinbark-wasm \
+	  --exclude edinbark-pyo3 \
 	  -- -D warnings
 	cargo clippy \
-	  --package edinburgh-wasm \
+	  --package edinbark-wasm \
 	  --target wasm32-unknown-unknown \
 	  --no-deps \
 	  -- -D warnings
@@ -31,20 +31,20 @@ clippy:
 check:
 	cargo check \
 	  --workspace \
-	  --exclude edinburgh-wasm \
-	  --exclude edinburgh-pyo3
+	  --exclude edinbark-wasm \
+	  --exclude edinbark-pyo3
 	cargo check \
-	  --package edinburgh-wasm \
+	  --package edinbark-wasm \
 	  --target wasm32-unknown-unknown
 
 .PHONY: build
 build:
 	cargo build \
 	  --workspace \
-	  --exclude edinburgh-wasm \
-	  --exclude edinburgh-pyo3
+	  --exclude edinbark-wasm \
+	  --exclude edinbark-pyo3
 	cargo build \
-	  --package edinburgh-wasm \
+	  --package edinbark-wasm \
 	  --target wasm32-unknown-unknown
 
 .PHONY: build-release
@@ -52,11 +52,11 @@ build-release:
 	cargo build \
 	  --release \
 	  --workspace \
-	  --exclude edinburgh-wasm \
-	  --exclude edinburgh-pyo3
+	  --exclude edinbark-wasm \
+	  --exclude edinbark-pyo3
 	cargo build \
 	  --release \
-	  --package edinburgh-wasm \
+	  --package edinbark-wasm \
 	  --target wasm32-unknown-unknown
 
 .PHONY: install

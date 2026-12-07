@@ -55,7 +55,7 @@ function loadOrCreateCert(dir: string): { key: Buffer; cert: Buffer } | null {
           '-days', '825',
           '-keyout', keyFile,
           '-out', certFile,
-          '-subj', '/CN=EDInburgh (dev)',
+          '-subj', '/CN=EDInbark (dev)',
           '-addext', `subjectAltName=${san}`,
           '-addext', 'extendedKeyUsage=serverAuth',
         ],
@@ -73,7 +73,7 @@ function loadOrCreateCert(dir: string): { key: Buffer; cert: Buffer } | null {
 
 export default function httpsMirror(options: Options = {}): Plugin {
   return {
-    name: 'edinburgh-https-mirror',
+    name: 'edinbark-https-mirror',
     apply: 'serve',
     configureServer(server) {
       const port = options.port ?? Number(process.env.HTTPS_PORT ?? 3443)

@@ -37,14 +37,14 @@ jobs:
             ~/.cargo/git
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build edinburgh
-        run: cargo build --package edinburgh
+      - name: Build edinbark
+        run: cargo build --package edinbark
 
-      - name: Build edinburgh-frame-forwarder
-        run: cargo build --package edinburgh-frame-forwarder
+      - name: Build edinbark-frame-forwarder
+        run: cargo build --package edinbark-frame-forwarder
 
-      - name: Build edinburgh-ensemble-directory
-        run: cargo build --package edinburgh-ensemble-directory
+      - name: Build edinbark-ensemble-directory
+        run: cargo build --package edinbark-ensemble-directory
 
       - name: Install wasm-pack
         run: cargo install wasm-pack
@@ -59,21 +59,21 @@ jobs:
       - name: Add wasm32 target
         run: rustup target add wasm32-unknown-unknown
 
-      - name: Build edinburgh-wasm
-        run: cargo build --package edinburgh-wasm --target wasm32-unknown-unknown
+      - name: Build edinbark-wasm
+        run: cargo build --package edinbark-wasm --target wasm32-unknown-unknown
 
       # Release steps
-      - name: Build edinburgh release
+      - name: Build edinbark release
         if: startsWith(github.ref, 'refs/tags/')
-        run: cargo build --package edinburgh -r
+        run: cargo build --package edinbark -r
 
-      - name: Build edinburgh-frame-forwarder release
+      - name: Build edinbark-frame-forwarder release
         if: startsWith(github.ref, 'refs/tags/')
-        run: cargo build --package edinburgh-frame-forwarder -r
+        run: cargo build --package edinbark-frame-forwarder -r
 
-      - name: Build edinburgh-ensemble-directory release
+      - name: Build edinbark-ensemble-directory release
         if: startsWith(github.ref, 'refs/tags/')
-        run: cargo build --package edinburgh-ensemble-directory -r
+        run: cargo build --package edinbark-ensemble-directory -r
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -82,8 +82,8 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             README.md \
-            target/release/edinburgh \
-            target/release/edinburgh-ensemble-directory \
-            target/release/edinburgh-frame-forwarder \
+            target/release/edinbark \
+            target/release/edinbark-ensemble-directory \
+            target/release/edinbark-frame-forwarder \
             --verify-tag \
             --notes "Release ${GITHUB_REF_NAME}"

@@ -1,4 +1,4 @@
-# EDInburgh Web-UI
+# EDInbark Web-UI
 
 ## Running
 

@@ -2,7 +2,7 @@
 import argparse
 import subprocess
 
-ENSEMBLE_DIRECTORY_BIN = "edinburgh-ensemble-directory"
+ENSEMBLE_DIRECTORY_BIN = "edinbark-ensemble-directory"
 
 ENSEMBLE_SCAN_TARGETS = [
     ["edi-ch.digris.net", 8851, 8866],

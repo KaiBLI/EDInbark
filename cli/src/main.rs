@@ -22,7 +22,7 @@ use shared::edi_frame_extractor::EdiFrameExtractor;
 use audio::{AudioDecoder, AudioEvent};
 use tui::{TuiCommand, TuiEvent};
 
-/// EDInburgh
+/// EDInbark
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
@@ -77,7 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         EnvFilter::try_from_default_env().unwrap_or_else(|_| {
             EnvFilter::new({
                 if args.verbose {
-                    "info,edinburgh=debug"
+                    "info,edinbark=debug"
                 } else {
                     "info"
                 }

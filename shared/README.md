@@ -1,4 +1,4 @@
-# EDInburgh DAB Library
+# EDInbark DAB Library
 
 Shared library code to be used in either native Rust or WebAssembly (WASM) environments.
 

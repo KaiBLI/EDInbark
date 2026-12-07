@@ -11,7 +11,7 @@ direct TCP connections from within the browser are not possible.
 ```shell
 cargo run -- --help
 
-Usage: edinburgh-frame-forwarder [OPTIONS]
+Usage: edinbark-frame-forwarder [OPTIONS]
 
 Options:
       --host <HOST>  Server listening address [default: 127.0.0.1]

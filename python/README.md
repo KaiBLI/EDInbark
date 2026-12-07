@@ -1,4 +1,4 @@
-# EDInburgh Python Module
+# EDInbark Python Module
 
 NOTE: this is just a stub for the Python module. It is not functional yet.
 

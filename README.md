@@ -9,7 +9,7 @@ Yes, I used AI for a lot of the enhancements. Honestly, I've been torn about thi
 The below info is borrowed from the original project:
 ## Architecture
 
-The architecture of EDInburgh is designed to be modular and extensible, allowing for easy integration of new features and standards.
+The architecture of EDInbark is designed to be modular and extensible, allowing for easy integration of new features and standards.
 
 ### Core Components
 
@@ -102,9 +102,9 @@ make install
 
 This builds and installs:
 
-- `edinburgh`
-- `edinburgh-frame-forwarder`
-- `edinburgh-ensemble-directory`
+- `edinbark`
+- `edinbark-frame-forwarder`
+- `edinbark-ensemble-directory`
 
 ## Screenshots
 
@@ -120,7 +120,7 @@ This builds and installs:
 
 ## Standards
 
-EDInburgh (partly) implements the following DAB+ related ETSI standards:
+EDInbark (partly) implements the following DAB+ related ETSI standards:
 
 ### General
 

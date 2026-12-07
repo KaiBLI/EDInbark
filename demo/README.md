@@ -1,8 +1,8 @@
-# EDInburgh Demo
+# EDInbark Demo
 
-Currently this contains a single docker image to run the EDInburgh web UI in demo-mode.
+Currently this contains a single docker image to run the EDInbark web UI in demo-mode.
 
-To see it in action, try the [demo](https://edinburgh-demo-845954871796.europe-west4.run.app/) running on GCP.
+To see it in action, try the original EDInburgh [demo](https://edinburgh-demo-845954871796.europe-west4.run.app/) running on GCP.
 
 ## Docker Build & Run
 

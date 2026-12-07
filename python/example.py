@@ -2,7 +2,7 @@
 
 import asyncio
 import websockets
-from edinburgh import EDI
+from edinbark import EDI
 
 edi = EDI()
 

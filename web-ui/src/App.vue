@@ -83,7 +83,7 @@ if (audioSession) {
   try {
     audioSession.type = 'playback'
   } catch (e) {
-    console.debug('EDInburgh: audio session type not set', e)
+    console.debug('EDInbark: audio session type not set', e)
   }
 }
 
@@ -92,7 +92,7 @@ interface Analyser {
   r: AnalyserNode
 }
 
-class EDInburgh {
+class EDInbark {
   edi: EDI
   ws: WebSocket | null = null
   audioContext: AudioContext | null = null
@@ -162,7 +162,7 @@ class EDInburgh {
     selectedService: ComputedRef<Types.Service | undefined>
     playerVolume: ComputedRef<number>
   }) {
-    console.log('EDInburgh:init')
+    console.log('EDInbark:init')
 
     // pinia store mappings
     this.updateEnsemble = updateEnsemble
@@ -199,7 +199,7 @@ class EDInburgh {
     })
 
     edi.addEventListener('mot_image', async (e: CustomEvent) => {
-      // console.debug('EDInburgh: mot_image', e.detail)
+      // console.debug('EDInbark: mot_image', e.detail)
       await this.updateSLS(e.detail as Types.SLS)
     })
 
@@ -306,7 +306,7 @@ class EDInburgh {
 
     const uri = this.getWsUri(conn.host, conn.port)
 
-    console.log('EDInburgh:connect', conn.host, conn.port, uri)
+    console.log('EDInbark:connect', conn.host, conn.port, uri)
 
     const ws = new WebSocket(uri)
 
@@ -325,7 +325,7 @@ class EDInburgh {
   }
 
   async reset(): Promise<void> {
-    console.log('EDInburgh:reset')
+    console.log('EDInbark:reset')
 
     if (this.ws) {
       this.wsReset()
@@ -349,10 +349,10 @@ class EDInburgh {
   }
 
   async initializeAudioDecoder(): Promise<void> {
-    console.log('EDInburgh: initializeAudioDecoder')
+    console.log('EDInbark: initializeAudioDecoder')
 
     if (this.decoder) {
-      console.info('EDInburgh: decoder already initialized')
+      console.info('EDInbark: decoder already initialized')
       return
     }
 
@@ -422,7 +422,7 @@ class EDInburgh {
     // iOS: the context gets suspended / "interrupted" (lock screen, calls, other
     // apps). try to resume it whenever it stops while a service is playing.
     audioContext.addEventListener('statechange', () => {
-      console.debug('EDInburgh: audio context state', audioContext.state)
+      console.debug('EDInbark: audio context state', audioContext.state)
       if (audioContext.state !== 'running' && audioContext.state !== 'closed' && this.decodeAudio) {
         audioContext.resume().catch(() => {})
       }
@@ -463,15 +463,15 @@ class EDInburgh {
     }
   }
   async resetAudioDecoder(audioFormat: Types.AudioFormat): Promise<void> {
-    console.log('EDInburgh: resetAudioDecoder', audioFormat)
+    console.log('EDInbark: resetAudioDecoder', audioFormat)
 
     if (!this.decoder) {
-      console.info('EDInburgh: decoder not initialized')
+      console.info('EDInbark: decoder not initialized')
       return
     }
 
     if (!this.workletNode) {
-      console.info('EDInburgh: worklet node not initialized')
+      console.info('EDInbark: worklet node not initialized')
       return
     }
 
@@ -612,7 +612,7 @@ class EDInburgh {
       return
     }
 
-    // console.debug('EDInburgh: AD', audioData)
+    // console.debug('EDInbark: AD', audioData)
 
     const numChannels = audioData.numberOfChannels
     const numFrames = audioData.numberOfFrames
@@ -636,7 +636,7 @@ class EDInburgh {
     }
 
     if (sampleRate !== this.audioContext.sampleRate) {
-      // console.warn('EDInburgh: sample rate mismatch', audioData.sampleRate, this.audioContext.sampleRate)
+      // console.warn('EDInbark: sample rate mismatch', audioData.sampleRate, this.audioContext.sampleRate)
 
       pcmData[0] = await resample(pcmData[0], sampleRate, this.audioContext.sampleRate)
 
@@ -660,7 +660,7 @@ class EDInburgh {
       return
     }
 
-    console.debug('EDInburgh: fade in', time)
+    console.debug('EDInbark: fade in', time)
 
     const startTime = this.audioContext.currentTime
     const endTime = startTime + time
@@ -686,14 +686,14 @@ class EDInburgh {
   }
 
   async playService(sid: number): Promise<void> {
-    console.debug('EDInburgh: play service', sid)
+    console.debug('EDInbark: play service', sid)
 
     // called from a user gesture (or media session action): the context may be
     // suspended (autoplay policy, or iOS after locking the phone)
     this.resumeAudio()
 
     if (this.decodeAudio && sid === this.selectedService.value?.sid) {
-      console.info('EDInburgh: already playing service', sid)
+      console.info('EDInbark: already playing service', sid)
       return
     }
 
@@ -706,15 +706,15 @@ class EDInburgh {
 
   resumeAudio(): void {
     if (this.audioContext && this.audioContext.state !== 'running') {
-      this.audioContext.resume().catch((e) => console.debug('EDInburgh: resume failed', e))
+      this.audioContext.resume().catch((e) => console.debug('EDInbark: resume failed', e))
     }
     if (this.outputElement?.srcObject && this.outputElement.paused) {
-      this.outputElement.play().catch((e) => console.debug('EDInburgh: output play failed', e))
+      this.outputElement.play().catch((e) => console.debug('EDInbark: output play failed', e))
     }
   }
 
   async stopService(): Promise<void> {
-    console.debug('EDInburgh: stop service')
+    console.debug('EDInbark: stop service')
     this.decodeAudio = false
     this.setPlayerState('stopped')
     // the worklet plays out its buffer - not an underrun
@@ -729,7 +729,7 @@ class EDInburgh {
     try {
       return (await this.edi.stats()) as Types.SourceStats
     } catch (e) {
-      console.debug('EDInburgh: stats failed', e)
+      console.debug('EDInbark: stats failed', e)
       return null
     }
   }
@@ -798,7 +798,7 @@ const { connected, selectedService } = storeToRefs(ediStore)
 
 const { volume: playerVolume } = storeToRefs(playerStore)
 
-const edinburgh = new EDInburgh({
+const edinbark = new EDInbark({
   updateEnsemble,
   updateDL,
   updateSLS,
@@ -820,16 +820,16 @@ const mediaSession = useMediaSession({
   services,
   state: playerState,
   ensembleLabel: computed(() => ensemble.value?.label),
-  play: (sid) => edinburgh.playService(sid),
-  stop: () => edinburgh.stopService(),
+  play: (sid) => edinbark.playService(sid),
+  stop: () => edinbark.stopService(),
   // iOS: the element that plays the actual audio
-  mediaElement: edinburgh.outputElement,
+  mediaElement: edinbark.outputElement,
 })
 
 // back in the foreground (e.g. phone unlocked): restart audio if it was stopped
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && edinburgh.decodeAudio) {
-    edinburgh.resumeAudio()
+  if (document.visibilityState === 'visible' && edinbark.decodeAudio) {
+    edinbark.resumeAudio()
   }
 })
 
@@ -839,23 +839,23 @@ const stopService = () => mediaSession.stop()
 
 /*
 const connect = async (conn: { host: string, port: number }) => {
-  await edinburgh.connect(conn)
+  await edinbark.connect(conn)
 }
 */
 
-const connect = edinburgh.connect.bind(edinburgh)
+const connect = edinbark.connect.bind(edinbark)
 
-// const reset = edinburgh.reset.bind(edinburgh)
+// const reset = edinbark.reset.bind(edinbark)
 
 const reset = async () => {
-  await edinburgh.reset()
+  await edinbark.reset()
   await resetStore()
 }
 
 const { ediHost, ediPort } = storeToRefs(useEDIStore())
 
 const selectEnsemble = async (conn: { host: string; port: number }) => {
-  await edinburgh.reset()
+  await edinbark.reset()
   await resetStore()
   ediHost.value = conn.host
   ediPort.value = conn.port
@@ -927,14 +927,14 @@ const toggleStatistics = () => {
         <EnsembleDiscovery v-if="ensembleDiscoveryExpanded" @select="selectEnsemble" />
         <Statistics
           v-if="statisticsExpanded"
-          :get-stats="() => edinburgh.stats()"
-          :playback="edinburgh.playbackStats.value"
+          :get-stats="() => edinbark.stats()"
+          :playback="edinbark.playbackStats.value"
         />
       </template>
     </Panel>
 
     <Panel class="service-detail">
-      <ServiceDetail :level="edinburgh.level.value" />
+      <ServiceDetail :level="edinbark.level.value" />
     </Panel>
 
     <Panel class="service-list">

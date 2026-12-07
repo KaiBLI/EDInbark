@@ -22,7 +22,7 @@ use shared::edi_frame_extractor::EdiFrameExtractor;
 use audio::{AudioDecoder, AudioEvent};
 use tui::{TuiCommand, TuiEvent};
 
-/// EDInburgh
+/// EDInbark
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
@@ -74,7 +74,7 @@ fn init_panic_hook() {
 }
 
 fn init_tracing(args: &Args) {
-    let base = if args.tui { "error" } else if args.verbose { "info,edinburgh=debug" } else { "info" };
+    let base = if args.tui { "error" } else if args.verbose { "info,edinbark=debug" } else { "info" };
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(base));
 
     let show_level = filter.max_level_hint().map(|lvl| lvl >= LevelFilter::DEBUG).unwrap_or(false);
