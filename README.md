@@ -24,6 +24,7 @@ The architecture of EDInbark is designed to be modular and extensible, allowing 
 
 - [Frame Forwarder](frame-forwarder/): A service that extracts EDI Application Layer frames from the incoming stream and forwards them via WebSocket.
 - [Ensemble Directory](ensemble-directory/): A service that scans EDI host and port-ranges for DAB+ ensembles, providing the result as a JSON API.
+- [Stream Server](stream-server/): A service that decodes DAB / DAB+ services server-side and serves them as AAC streams with DL / SLS metadata, for clients that cannot decode EDI themselves (e.g. iOS / CarPlay apps). Needs `ffmpeg`.
 
 ## Build
 
@@ -107,6 +108,7 @@ This builds and installs:
 - `edinbark`
 - `edinbark-frame-forwarder`
 - `edinbark-ensemble-directory`
+- `edinbark-stream-server`
 
 ## Screenshots
 

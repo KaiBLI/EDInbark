@@ -46,6 +46,12 @@ jobs:
       - name: Build edinbark-ensemble-directory
         run: cargo build --package edinbark-ensemble-directory
 
+      - name: Build edinbark-stream-server
+        run: cargo build --package edinbark-stream-server
+
+      - name: Test edinbark-stream-server
+        run: cargo test --package edinbark-stream-server
+
       - name: Install wasm-pack
         run: cargo install wasm-pack
 
@@ -75,6 +81,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: cargo build --package edinbark-ensemble-directory -r
 
+      - name: Build edinbark-stream-server release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: cargo build --package edinbark-stream-server -r
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -84,6 +94,6 @@ jobs:
             README.md \
             target/release/edinbark \
             target/release/edinbark-ensemble-directory \
-            target/release/edinbark-frame-forwarder \
+            target/release/edinbark-frame-forwarder             target/release/edinbark-stream-server \
             --verify-tag \
             --notes "Release ${GITHUB_REF_NAME}"

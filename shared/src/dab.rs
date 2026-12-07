@@ -159,6 +159,8 @@ pub struct DabSource {
     ensemble: Ensemble,
     subchannels: Vec<DabSubchannel>,
     scid: u8,
+    /// extract PAD (DL / SLS) for all audio subchannels, not only `scid`
+    pad_all: bool,
     #[debug(skip)]
     on_ensemble_update: Option<EnsembleUpdateCallback>,
     #[debug(skip)]
@@ -177,6 +179,7 @@ impl DabSource {
             ensemble: Ensemble::new(),
             subchannels: Vec::new(),
             scid: scid.unwrap_or(0),
+            pad_all: false,
             on_ensemble_update,
             on_aac_segment,
             stats,
@@ -214,6 +217,8 @@ impl DabSource {
                                 continue;
                             };
 
+                            let extract_pad = self.pad_all || self.scid == scid;
+
                             let sc = match self.subchannels.iter_mut().position(|x| x.scid == scid)
                             {
                                 Some(idx) => {
@@ -225,13 +230,13 @@ impl DabSource {
                                             codec
                                         );
                                         *sc = DabSubchannel::new(scid, codec);
-                                        sc.audio_extractor.set_extract_pad(self.scid == scid);
+                                        sc.audio_extractor.set_extract_pad(extract_pad);
                                     }
                                     sc
                                 }
                                 None => {
                                     let mut sc = DabSubchannel::new(scid, codec);
-                                    sc.audio_extractor.set_extract_pad(self.scid == scid);
+                                    sc.audio_extractor.set_extract_pad(extract_pad);
                                     self.subchannels.push(sc);
                                     self.subchannels.last_mut().unwrap()
                                 }
@@ -289,6 +294,12 @@ impl DabSource {
 
     pub fn set_scid(&mut self, scid: u8) {
         self.scid = scid;
+    }
+
+    /// Extract PAD (DL / SLS) for all audio subchannels, not only the selected one.
+    /// Applies to subchannels seen from now on, so call it before feeding data.
+    pub fn set_extract_pad_all(&mut self, pad_all: bool) {
+        self.pad_all = pad_all;
     }
 
     /// Reception statistics: EDI / AF layer and per audio subchannel.

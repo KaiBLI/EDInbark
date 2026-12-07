@@ -80,6 +80,11 @@ export default defineConfig({
         target: 'http://localhost:9001',
         changeOrigin: true,
       },
+      // stream server (server-side decoding, for iOS / CarPlay clients)
+      '/api': {
+        target: 'http://localhost:9002',
+        changeOrigin: true,
+      },
     },
   },
 })

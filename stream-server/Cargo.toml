@@ -1,0 +1,24 @@
+[package]
+name = "edinbark-stream-server"
+version = "0.0.1"
+edition = "2021"
+description = "Decodes DAB / DAB+ services server-side and serves them as plain AAC streams, with DL / SLS metadata, over HTTP."
+
+[dependencies]
+shared = { path = "../shared", features = ["mp2-decoder"] }
+faad2 = { git = "https://github.com/ohrstrom/faad2-rs.git", tag = "2.11.2" }
+anyhow = "1.0.98"
+axum = "0.8.4"
+bytes = "1.10.1"
+clap = { version = "4.5.32", features = ["derive"] }
+futures = "0.3.31"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.140"
+tokio = { version = "1.44.1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tower-http = { version = "0.6.6", features = ["cors"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+
+[[bin]]
+name = "edinbark-stream-server"
+path = "src/main.rs"

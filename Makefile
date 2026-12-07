@@ -64,3 +64,4 @@ install:
 	cargo install --path cli
 	cargo install --path frame-forwarder
 	cargo install --path ensemble-directory
+	cargo install --path stream-server

@@ -58,6 +58,10 @@ mod platform {
 
     static EVENT_TX: OnceCell<Mutex<UnboundedSender<DabEvent>>> = OnceCell::new();
 
+    tokio::task_local! {
+        static SCOPED_TX: UnboundedSender<DabEvent>;
+    }
+
     pub fn init_event_bus() -> UnboundedReceiver<DabEvent> {
         let (tx, rx) = unbounded_channel::<DabEvent>();
         EVENT_TX
@@ -66,12 +70,35 @@ mod platform {
         rx
     }
 
+    /// Runs `fut` with its own event sink: events emitted while it runs go to `tx`
+    /// instead of the global bus. Lets one process run several `DabSource`s
+    /// (e.g. a server), each with its own events, e.g.
+    /// `scoped_events(tx.clone(), source.feed(&data)).await`.
+    pub async fn scoped_events<F: std::future::Future>(
+        tx: UnboundedSender<DabEvent>,
+        fut: F,
+    ) -> F::Output {
+        SCOPED_TX.scope(tx, fut).await
+    }
+
     pub fn emit_event(event: DabEvent) {
-        if let Some(tx) = EVENT_TX.get() {
-            let _ = tx.lock().unwrap().send(event);
+        let mut event = Some(event);
+        let _ = SCOPED_TX.try_with(|tx| {
+            if let Some(event) = event.take() {
+                let _ = tx.send(event);
+            }
+        });
+
+        // not in a scope: global bus (if initialized)
+        if let Some(event) = event {
+            if let Some(tx) = EVENT_TX.get() {
+                let _ = tx.lock().unwrap().send(event);
+            }
         }
     }
 }
 
 // re-export unified interface from the platform module
 pub use platform::{emit_event, init_event_bus};
+#[cfg(not(target_arch = "wasm32"))]
+pub use platform::scoped_events;
