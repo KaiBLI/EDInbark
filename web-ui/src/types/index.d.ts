@@ -51,9 +51,12 @@ export interface SLS {
   mimetype?: string
   data?: Byte[]
   md5?: string
+  len?: number
   url?: string
   width?: number
   height?: number
+  // restored from the SLS cache, not (yet) received in this session
+  cached?: boolean
 }
 
 // DAB+ AUs (kind 'aac') or DAB MPEG Audio Layer II frames (kind 'mp2')

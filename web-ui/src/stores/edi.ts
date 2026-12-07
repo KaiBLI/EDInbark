@@ -1,31 +1,14 @@
-import { computed, shallowRef, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useStorage } from '@vueuse/core'
-import { useIDBKeyval } from '@vueuse/integrations/useIDBKeyval'
 import { defineStore } from 'pinia'
 
 import type * as Types from '@/types'
 
 import { usePlayerStore } from './player'
+import { loadSLS, saveSLS, pruneSLS } from './slsCache'
 
-// SLS cache
-const keyFor = (sid: number) => `edi:sls:${sid}`
-
-export function useSLSCache(sid: number) {
-  const initial = shallowRef<Types.SLS | null>(null)
-
-  const { data, isFinished, set } = useIDBKeyval<Types.SLS | null>(keyFor(sid), initial)
-
-  const remove = async () => {
-    await set(null)
-  }
-
-  return {
-    data,
-    set,
-    isFinished,
-    delete: remove,
-  }
-}
+// remove old cached slideshow images once per page load
+pruneSLS()
 
 export const useEDIStore = defineStore('edi', () => {
   const playerStore = usePlayerStore()
@@ -99,7 +82,11 @@ export const useEDIStore = defineStore('edi', () => {
     }
     audioFormats.value.clear()
     dls.value = []
+    for (const v of sls.value) {
+      if (v.url) URL.revokeObjectURL(v.url)
+    }
     sls.value = []
+    slsCacheRequested.clear()
     selectedSid.value = 0
   }
 
@@ -112,17 +99,65 @@ export const useEDIStore = defineStore('edi', () => {
     console.debug('STORE: updateEnsemble', val)
     ensemble.value = val
 
-    // read SLS cache NOTE: not working... SIDs are messed up i think..
-    /*
-    ensemble.value.services.filter((svc) => svc.sid !== undefined).forEach((svc) => {
-      const { data, isFinished } = useSLSCache(svc.sid!)
-      watch(isFinished, () => {
-        if (isFinished.value && data.value) {
-          updateSLS(data.value)
-        }
-      }, { immediate: true })
-    })
-    */
+    // show cached slideshow images for services seen for the first time
+    if (!val.eid) return
+    for (const svc of val.services) {
+      const key = `${val.eid}:${svc.sid}`
+      if (slsCacheRequested.has(key)) continue
+      // components are announced in FIC after the service: wait for them
+      const scids = svc.components.map((c) => c.scid)
+      if (!scids.length) continue
+      slsCacheRequested.add(key)
+      restoreSLS(val.eid, svc.sid, scids)
+    }
+  }
+
+  // SLS cache: services (eid:sid) already looked up for the current ensemble
+  const slsCacheRequested = new Set<string>()
+
+  const restoreSLS = async (eid: number, sid: number, scids: number[]) => {
+    const cached = await loadSLS(eid, sid)
+    // ensemble changed meanwhile, or no image cached
+    if (!cached || ensemble.value.eid !== eid) return
+
+    for (const scid of scids) {
+      // a live image already arrived: it is newer than the cached one
+      if (sls.value.some((v) => v.scid === scid)) continue
+      sls.value.push({
+        scid,
+        mimetype: cached.mimetype,
+        md5: cached.md5,
+        len: cached.len,
+        width: cached.width,
+        height: cached.height,
+        url: URL.createObjectURL(cached.blob),
+        cached: true,
+      })
+    }
+  }
+
+  // store the image for the service(s) using this subchannel
+  const cacheSLS = async (val: Types.SLS, blob: Blob, width: number, height: number) => {
+    const eid = ensemble.value.eid
+    if (!eid || !val.mimetype) return
+
+    const sids = ensemble.value.services
+      .filter((svc) => svc.components.some((c) => c.scid === val.scid))
+      .map((svc) => svc.sid)
+
+    for (const sid of sids) {
+      await saveSLS({
+        eid,
+        sid,
+        mimetype: val.mimetype,
+        md5: val.md5,
+        len: val.len,
+        width,
+        height,
+        blob,
+        ts: Date.now(),
+      })
+    }
   }
 
   const setAudioFormat = async (scid: number, val: Types.AudioFormat) => {
@@ -143,23 +178,12 @@ export const useEDIStore = defineStore('edi', () => {
     }
   }
 
-  // oxlint-disable-next-line @typescript-eslint/no-unused-vars
-  const saveSLS = async (val: Types.SLS) => {
-    const svc = services.value.find((s) => s.scid === val.scid)
-    if (!svc) {
-      console.debug('SLS: service not found', val.scid)
-      return
-    }
-    const { set } = useSLSCache(svc.sid)
-    await set(val)
-  }
-
   const updateSLS = async (val: Types.SLS) => {
-    const index = sls.value.findIndex((v) => v.scid === val.scid)
-
-    // revoke old object URL if it exists
-    if (-1 !== index && sls.value[index].url) {
-      URL.revokeObjectURL(sls.value[index].url!)
+    // the MOT carousel repeats images: nothing to do if it is the one shown
+    // (live). a cached one is still replaced, to refresh the cache entry.
+    const current = sls.value.find((v) => v.scid === val.scid)
+    if (current && !current.cached && val.md5 && current.md5 === val.md5) {
+      return
     }
 
     // create a Blob URL
@@ -175,14 +199,31 @@ export const useEDIStore = defineStore('edi', () => {
           img.onload = () => {
             resolve({ width: img.naturalWidth, height: img.naturalHeight })
           }
+          // oxlint-disable-next-line prefer-add-event-listener
+          img.onerror = () => {
+            resolve({ width: 0, height: 0 })
+          }
           img.src = url
         })
 
       const { width, height } = await getImageSize(url)
 
+      // only cache images the browser can display
+      if (width && height) {
+        cacheSLS(val, blob, width, height)
+      }
+
       // oxlint-disable-next-line @typescript-eslint/no-unused-vars
       const { data, ...rest } = val
       val = { ...rest, url, width, height }
+    }
+
+    // look up again: the list may have changed while the image was loading
+    const index = sls.value.findIndex((v) => v.scid === val.scid)
+
+    // revoke old object URL if it exists
+    if (-1 !== index && sls.value[index].url) {
+      URL.revokeObjectURL(sls.value[index].url!)
     }
 
     if (-1 !== index) {
