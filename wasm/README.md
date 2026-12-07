@@ -55,4 +55,9 @@ edi.addEventListener('audio_segment', async (e) => {
 // MP2 frames can be decoded with the bundled decoder (interleaved f32 samples)
 const mp2 = new Mp2Decoder()
 const samples = mp2.decode(frame) // + mp2.samplerate, mp2.channels
+
+// reception statistics (cumulative since the last reset) - poll as needed
+const { edi: ediStats, subchannels } = await edi.stats()
+// ediStats: rx_frames, rx_bytes, af_errors, af_crc_errors, af_seq_gaps, fib_count, fib_crc_errors
+// subchannels: [{ scid, codec, in_sync, frames, frame_errors, superframe_errors, sync_losses, skipped_bytes }]
 ```

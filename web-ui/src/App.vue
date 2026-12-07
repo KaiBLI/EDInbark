@@ -28,6 +28,7 @@ import ServiceList from '@/components/edi/service-list/Services.vue'
 
 import Settings from '@/components/settings/Settings.vue'
 import EnsembleDiscovery from '@/components/directory/EnsembleDiscovery.vue'
+import Statistics from '@/components/edi/statistics/Statistics.vue'
 import BrowserSupport from '@/components/browser/BrowserSupport.vue'
 import Footer from '@/components/footer/Footer.vue'
 
@@ -135,6 +136,9 @@ class EDInburgh {
 
   level: Ref<Types.Level>
 
+  // playback statistics of the current service (reset on service change)
+  playbackStats: Ref<Types.PlaybackStats>
+
   constructor({
     updateEnsemble,
     updateDL,
@@ -175,6 +179,13 @@ class EDInburgh {
     this.level = ref<Types.Level>({
       l: 0,
       r: 0,
+    })
+
+    this.playbackStats = ref<Types.PlaybackStats>({
+      decodeErrors: 0,
+      underruns: 0,
+      dropped: 0,
+      bufferedMs: 0,
     })
 
     /******************************************************************
@@ -389,6 +400,17 @@ class EDInburgh {
     workletNode.connect(gainNode)
     gainNode.connect(gainFadeNode)
 
+    // underruns / dropped buffers / buffer level, reported by the worklet
+    workletNode.port.addEventListener('message', (e: MessageEvent) => {
+      if (e.data?.type === 'stats') {
+        const s = this.playbackStats.value
+        s.underruns = e.data.underruns
+        s.dropped = e.data.dropped
+        s.bufferedMs = e.data.bufferedMs
+      }
+    })
+    workletNode.port.start()
+
     if (this.outputElement) {
       const streamDestination = audioContext.createMediaStreamDestination()
       gainFadeNode.connect(streamDestination)
@@ -413,14 +435,20 @@ class EDInburgh {
         output: (audioData) => {
           this.playDecodedAudio(audioData)
         },
-        error: (e) => console.error('Decoder error:', e),
+        error: (e) => {
+          this.playbackStats.value.decodeErrors++
+          console.error('Decoder error:', e)
+        },
       })
     } else {
       decoder = new AudioDecoder({
         output: (audioData) => {
           this.playDecodedAudio(audioData)
         },
-        error: (e) => console.error('Decoder error:', e),
+        error: (e) => {
+          this.playbackStats.value.decodeErrors++
+          console.error('Decoder error:', e)
+        },
       })
     }
 
@@ -473,6 +501,13 @@ class EDInburgh {
     })
     /* oxlint-enable unicorn/require-post-message-target-origin */
 
+    this.playbackStats.value = {
+      decodeErrors: 0,
+      underruns: 0,
+      dropped: 0,
+      bufferedMs: 0,
+    }
+
     // NOTE: is this a good idea?
     await new Promise<void>((resolve) => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -507,6 +542,7 @@ class EDInburgh {
     try {
       this.decoder.decode(chunk)
     } catch (err) {
+      this.playbackStats.value.decodeErrors++
       console.warn('Decoder error:', err)
       // await this.resetAudioDecoder()
     }
@@ -530,6 +566,7 @@ class EDInburgh {
     try {
       interleaved = this.mp2Decoder.decode(frame)
     } catch (err) {
+      this.playbackStats.value.decodeErrors++
       console.warn('MP2 decoder error:', err)
       return
     }
@@ -680,6 +717,21 @@ class EDInburgh {
     console.debug('EDInburgh: stop service')
     this.decodeAudio = false
     this.setPlayerState('stopped')
+    // the worklet plays out its buffer - not an underrun
+    /* oxlint-disable unicorn/require-post-message-target-origin */
+    this.workletNode?.port.postMessage({ type: 'stop' })
+    /* oxlint-enable unicorn/require-post-message-target-origin */
+  }
+
+  // reception statistics snapshot (EDI / AF layer and audio subchannels)
+  async stats(): Promise<Types.SourceStats | null> {
+    if (!this.edi) return null
+    try {
+      return (await this.edi.stats()) as Types.SourceStats
+    } catch (e) {
+      console.debug('EDInburgh: stats failed', e)
+      return null
+    }
   }
 
   async startAnalyser(): Promise<void> {
@@ -819,13 +871,22 @@ const selectEnsemble = async (conn: { host: string; port: number }) => {
 const serviceTableExpanded = useStorage('edi/ensemble/service-table/expanded', false)
 const ensembleDiscoveryExpanded = useStorage('edi/ensemble/ensemble-discovery/expanded', false)
 
+const statisticsExpanded = useStorage('edi/ensemble/statistics/expanded', false)
+
 const toggleServiceTable = () => {
   ensembleDiscoveryExpanded.value = false
+  statisticsExpanded.value = false
   serviceTableExpanded.value = !serviceTableExpanded.value
 }
 const toggleEnsembleDiscovery = () => {
   serviceTableExpanded.value = false
+  statisticsExpanded.value = false
   ensembleDiscoveryExpanded.value = !ensembleDiscoveryExpanded.value
+}
+const toggleStatistics = () => {
+  serviceTableExpanded.value = false
+  ensembleDiscoveryExpanded.value = false
+  statisticsExpanded.value = !statisticsExpanded.value
 }
 </script>
 
@@ -854,11 +915,21 @@ const toggleEnsembleDiscovery = () => {
             <span v-if="ensembleDiscoveryExpanded" class="icon icon--close">⌃</span>
             <span v-else class="icon icon--open">⌄</span>
           </div>
+          <div @click.prevent="toggleStatistics()" class="toggle">
+            <span class="label">Statistics</span>
+            <span v-if="statisticsExpanded" class="icon icon--close">⌃</span>
+            <span v-else class="icon icon--open">⌄</span>
+          </div>
         </div>
       </template>
       <template #sub-content>
         <ServiceTable v-if="serviceTableExpanded" @select="(sid) => playService(sid)" />
         <EnsembleDiscovery v-if="ensembleDiscoveryExpanded" @select="selectEnsemble" />
+        <Statistics
+          v-if="statisticsExpanded"
+          :get-stats="() => edinburgh.stats()"
+          :playback="edinburgh.playbackStats.value"
+        />
       </template>
     </Panel>
 

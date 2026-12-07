@@ -719,29 +719,47 @@ pub struct FicDecoder {
     eid: Option<String>,
 }
 
+/// FIGs of all valid FIBs of one FIC, plus the number of FIBs discarded.
+#[derive(Debug, Default)]
+pub struct FicDecodeResult {
+    pub figs: Vec<Fig>,
+    pub fib_count: usize,
+    /// FIBs discarded due to a CRC mismatch
+    pub fib_crc_errors: usize,
+}
+
 impl FicDecoder {
-    pub fn from_bytes(data: &[u8]) -> Result<Vec<Fig>, FicError> {
+    pub fn from_bytes(data: &[u8]) -> Result<FicDecodeResult, FicError> {
         if (data.len() % 32) != 0 {
             return Err(FicError::SizeInvalid { l: data.len() });
         }
 
-        let mut figs: Vec<Fig> = Vec::new();
+        let mut result = FicDecodeResult::default();
 
+        // each FIB is checked & decoded on its own: a corrupt one does not
+        // take the others of the same FIC down with it.
         for chunk in data.chunks(32) {
-            figs.extend(Self::decode_fib(chunk)?);
+            result.fib_count += 1;
+
+            let crc_stored = u16::from_be_bytes([chunk[30], chunk[31]]);
+            let crc_calculated = utils::calc_crc16_ccitt(&chunk[..30]);
+            if crc_stored != crc_calculated {
+                log::debug!("FicDecoder: discarding FIB due to CRC mismatch");
+                result.fib_crc_errors += 1;
+                continue;
+            }
+
+            match Self::decode_fib(chunk) {
+                Ok(figs) => result.figs.extend(figs),
+                Err(e) => log::warn!("FicDecoder: error decoding FIB: {e}"),
+            }
         }
 
-        Ok(figs)
+        Ok(result)
     }
 
+    /// Decode the FIGs of one FIB - the CRC has to be checked before.
     fn decode_fib(data: &[u8]) -> Result<Vec<Fig>, FicError> {
-        let crc_stored = u16::from_be_bytes([data[30], data[31]]);
-        let crc_calculated = utils::calc_crc16_ccitt(&data[..30]);
-
-        if crc_stored != crc_calculated {
-            log::warn!("FicDecoder: Discarding FIB due to CRC mismatch");
-        }
-
         let mut figs: Vec<Fig> = Vec::new();
 
         let mut offset = 0;
@@ -852,3 +870,32 @@ const UEP_BITRATES: [usize; 64] = [
 
 const EEP_A_SIZE_FACTORS: [usize; 4] = [12, 8, 6, 4];
 const EEP_B_SIZE_FACTORS: [usize; 4] = [27, 21, 18, 15];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// empty FIB (end marker / padding only) with a valid CRC
+    fn empty_fib() -> Vec<u8> {
+        let mut fib = vec![0xFF; 30];
+        let crc = utils::calc_crc16_ccitt(&fib);
+        fib.extend_from_slice(&crc.to_be_bytes());
+        fib
+    }
+
+    #[test]
+    fn fib_crc_errors_are_counted_and_discarded() {
+        let mut fic = Vec::new();
+        for _ in 0..3 {
+            fic.extend(empty_fib());
+        }
+        let r = FicDecoder::from_bytes(&fic).unwrap();
+        assert_eq!(r.fib_count, 3);
+        assert_eq!(r.fib_crc_errors, 0);
+
+        fic[32 + 5] ^= 0x10; // corrupt the second FIB
+        let r = FicDecoder::from_bytes(&fic).unwrap();
+        assert_eq!(r.fib_count, 3);
+        assert_eq!(r.fib_crc_errors, 1);
+    }
+}

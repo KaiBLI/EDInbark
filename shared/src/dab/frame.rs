@@ -147,6 +147,9 @@ pub struct DetiTag {
     pub atstf: Vec<u8>,
     pub figs: Vec<Fig>,
     pub rfudf: Vec<u8>,
+    /// FIBs in the FIC / FIBs discarded due to a CRC mismatch
+    pub fib_count: usize,
+    pub fib_crc_errors: usize,
 }
 
 impl DetiTag {
@@ -192,14 +195,18 @@ impl DetiTag {
         let atstf = vec![];
         let mut figs = vec![];
         let rfudf = vec![];
+        let mut fib_count = 0;
+        let mut fib_crc_errors = 0;
 
         if has_ficf {
             let fic_start = 2 + 4 + if has_atstf { 8 } else { 0 };
             let fic_data = &value[fic_start..fic_start + fic_len];
 
             match FicDecoder::from_bytes(fic_data) {
-                Ok(_figs) => {
-                    figs.extend(_figs);
+                Ok(r) => {
+                    figs.extend(r.figs);
+                    fib_count = r.fib_count;
+                    fib_crc_errors = r.fib_crc_errors;
                 }
                 Err(e) => {
                     log::error!("Error decoding FIC: {:?}", e);
@@ -207,7 +214,13 @@ impl DetiTag {
             }
         }
 
-        Ok(Self { atstf, figs, rfudf })
+        Ok(Self {
+            atstf,
+            figs,
+            rfudf,
+            fib_count,
+            fib_crc_errors,
+        })
     }
 }
 

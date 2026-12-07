@@ -97,6 +97,14 @@ impl EDI {
         Ok(())
     }
 
+    /// Reception statistics snapshot: `{ edi: {...}, subchannels: [...] }`.
+    /// Counters are cumulative since the last `reset()` - rates are up to the caller.
+    #[wasm_bindgen]
+    pub async fn stats(&self) -> Result<JsValue, JsValue> {
+        let inner = self.inner.lock().await;
+        to_value(&inner.stats()).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     #[wasm_bindgen(js_name = addEventListener)]
     pub fn add_event_listener(&self, event: &str, cb: &web_sys::js_sys::Function) {
         self.event_target

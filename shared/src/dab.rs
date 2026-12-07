@@ -12,7 +12,9 @@ pub use ensemble::{Ensemble, Subchannel};
 use frame::Frame;
 use frame::Tag;
 use log;
+use crate::utils;
 use msc::{AudioCodec, AudioExtractor, FeedResult};
+pub use msc::SubchannelStats;
 use serde::Serialize;
 
 use bus::{emit_event, DabEvent};
@@ -60,6 +62,17 @@ pub struct DabStats {
     pub rx_rate: usize,
     pub rx_bytes: u64,
     pub rx_frames: u64,
+    /// AF frames that could not be decoded
+    pub af_errors: u64,
+    /// AF frames with a CRC mismatch (only checked if the frame carries a CRC)
+    pub af_crc_errors: u64,
+    /// AF frames missing according to the AF sequence numbers
+    pub af_seq_gaps: u64,
+    /// FIBs received / discarded due to a CRC mismatch
+    pub fib_count: u64,
+    pub fib_crc_errors: u64,
+    #[serde(skip)]
+    last_seq: Option<u16>,
 }
 
 impl Default for DabStats {
@@ -68,12 +81,22 @@ impl Default for DabStats {
     }
 }
 
+/// AF packet header (ETSI TS 102 821): SYNC "AF" (2), LEN (4), SEQ (2), AR (1), PT (1)
+const AF_HEADER_LEN: usize = 10;
+const AF_CRC_LEN: usize = 2;
+
 impl DabStats {
     pub fn new() -> Self {
         DabStats {
             rx_rate: 0,
             rx_bytes: 0,
             rx_frames: 0,
+            af_errors: 0,
+            af_crc_errors: 0,
+            af_seq_gaps: 0,
+            fib_count: 0,
+            fib_crc_errors: 0,
+            last_seq: None,
         }
     }
     pub fn feed(&mut self, data: &[u8]) {
@@ -82,8 +105,49 @@ impl DabStats {
         self.rx_bytes += bytes as u64;
         self.rx_frames += 1;
 
+        self.check_af(data);
+
         emit_event(DabEvent::DabStatsUpdated(self.clone()));
     }
+
+    /// AF sequence number and CRC checks
+    fn check_af(&mut self, data: &[u8]) {
+        if data.len() < AF_HEADER_LEN || &data[..2] != b"AF" {
+            return;
+        }
+
+        let seq = u16::from_be_bytes([data[6], data[7]]);
+        if let Some(last) = self.last_seq {
+            // wrapping difference: duplicates / large jumps back (e.g. source
+            // restarted) are not counted as missing frames
+            let missing = seq.wrapping_sub(last.wrapping_add(1));
+            if missing < 0x8000 {
+                self.af_seq_gaps += missing as u64;
+            }
+        }
+        self.last_seq = Some(seq);
+
+        let has_crc = data[8] & 0x80 != 0;
+        if has_crc {
+            let len = u32::from_be_bytes([data[2], data[3], data[4], data[5]]) as usize;
+            let crc_pos = AF_HEADER_LEN + len;
+            if data.len() < crc_pos + AF_CRC_LEN {
+                self.af_crc_errors += 1;
+                return;
+            }
+            let crc_stored = u16::from_be_bytes([data[crc_pos], data[crc_pos + 1]]);
+            if crc_stored != utils::calc_crc16_ccitt(&data[..crc_pos]) {
+                self.af_crc_errors += 1;
+            }
+        }
+    }
+}
+
+/// Snapshot of all reception statistics of a source.
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceStats {
+    pub edi: DabStats,
+    pub subchannels: Vec<SubchannelStats>,
 }
 
 pub type EnsembleUpdateCallback = Box<dyn FnMut(&Ensemble) + Send>;
@@ -127,6 +191,9 @@ impl DabSource {
                 for tag in &frame.tags {
                     match tag {
                         Tag::Deti(tag) => {
+                            self.stats.fib_count += tag.fib_count as u64;
+                            self.stats.fib_crc_errors += tag.fib_crc_errors as u64;
+
                             if self.ensemble.feed(tag).await {
                                 if let Some(ref mut callback) = self.on_ensemble_update {
                                     callback(&self.ensemble);
@@ -214,6 +281,7 @@ impl DabSource {
                 }
             }
             Err(err) => {
+                self.stats.af_errors += 1;
                 log::warn!("Error decoding frame: {:?}", err);
             }
         }
@@ -223,9 +291,84 @@ impl DabSource {
         self.scid = scid;
     }
 
+    /// Reception statistics: EDI / AF layer and per audio subchannel.
+    pub fn stats(&self) -> SourceStats {
+        let mut subchannels: Vec<SubchannelStats> = self
+            .subchannels
+            .iter()
+            .map(|sc| sc.audio_extractor.stats().clone())
+            .collect();
+        subchannels.sort_by_key(|s| s.scid);
+
+        SourceStats {
+            edi: self.stats.clone(),
+            subchannels,
+        }
+    }
+
     pub fn reset(&mut self) {
         log::info!("DabSource: reset");
         self.ensemble.reset();
         self.subchannels.clear();
+        self.stats = DabStats::new();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AF packet with the given sequence number and payload, optionally with CRC
+    fn af_frame(seq: u16, payload: &[u8], crc: bool) -> Vec<u8> {
+        let mut f = b"AF".to_vec();
+        f.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        f.extend_from_slice(&seq.to_be_bytes());
+        f.push(if crc { 0x90 } else { 0x10 }); // AR: CF flag, revision 1.0
+        f.push(b'T'); // PT: tag items
+        f.extend_from_slice(payload);
+        if crc {
+            let c = utils::calc_crc16_ccitt(&f);
+            f.extend_from_slice(&c.to_be_bytes());
+        }
+        f
+    }
+
+    #[test]
+    fn af_seq_gaps() {
+        let mut s = DabStats::new();
+        for seq in [10u16, 11, 12, 15, 16] {
+            s.check_af(&af_frame(seq, &[0; 8], false));
+        }
+        assert_eq!(s.af_seq_gaps, 2); // 13, 14
+
+        // wrap-around is continuous
+        let mut s = DabStats::new();
+        for seq in [0xFFFE, 0xFFFF, 0, 1] {
+            s.check_af(&af_frame(seq, &[0; 8], false));
+        }
+        assert_eq!(s.af_seq_gaps, 0);
+
+        // duplicate / restart (jump back) is not counted
+        let mut s = DabStats::new();
+        for seq in [100u16, 100, 5, 6] {
+            s.check_af(&af_frame(seq, &[0; 8], false));
+        }
+        assert_eq!(s.af_seq_gaps, 0);
+    }
+
+    #[test]
+    fn af_crc() {
+        let mut s = DabStats::new();
+        s.check_af(&af_frame(1, &[1, 2, 3, 4], true));
+        assert_eq!(s.af_crc_errors, 0);
+
+        let mut bad = af_frame(2, &[1, 2, 3, 4], true);
+        bad[11] ^= 0x01; // corrupt payload
+        s.check_af(&bad);
+        assert_eq!(s.af_crc_errors, 1);
+
+        // no CRC flag: not checked
+        s.check_af(&af_frame(3, &[1, 2, 3, 4], false));
+        assert_eq!(s.af_crc_errors, 1);
     }
 }

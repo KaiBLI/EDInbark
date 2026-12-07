@@ -101,3 +101,44 @@ export interface Browser {
   version: string
   missing: Array<string>
 }
+
+// reception statistics (wasm `EDI.stats()`), counters since the last reset
+export interface EdiStats {
+  rx_bytes: number
+  rx_frames: number
+  // AF frames that could not be decoded / with CRC mismatch / missing (sequence gaps)
+  af_errors: number
+  af_crc_errors: number
+  af_seq_gaps: number
+  // FIBs received / discarded due to CRC mismatch
+  fib_count: number
+  fib_crc_errors: number
+}
+
+export interface SubchannelStats {
+  scid: number
+  codec?: AudioCodec
+  in_sync: boolean
+  // DAB+ AUs / MP2 frames passed on
+  frames: number
+  // DAB+: AUs discarded (CRC, invalid position)
+  frame_errors: number
+  // DAB+: superframes failing the Fire code check
+  superframe_errors: number
+  sync_losses: number
+  // MP2: bytes skipped while re-syncing
+  skipped_bytes: number
+}
+
+export interface SourceStats {
+  edi: EdiStats
+  subchannels: SubchannelStats[]
+}
+
+// browser side playback of the selected service
+export interface PlaybackStats {
+  decodeErrors: number
+  underruns: number
+  dropped: number
+  bufferedMs: number
+}

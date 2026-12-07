@@ -181,6 +181,56 @@ pub enum FeedResult {
     Buffering,
 }
 
+/// Reception statistics of one audio subchannel.
+///
+/// Errors are only counted after the first successful sync, so the normal
+/// search for the first superframe / frame does not show up as errors.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SubchannelStats {
+    pub scid: u8,
+    pub codec: Option<AudioCodec>,
+    pub in_sync: bool,
+    /// audio frames passed on: DAB+ AUs / MP2 frames
+    pub frames: u64,
+    /// DAB+: AUs discarded (CRC mismatch, invalid AU position)
+    pub frame_errors: u64,
+    /// DAB+: superframes failing the Fire code check
+    pub superframe_errors: u64,
+    /// superframe (DAB+) / frame (MP2) sync lost
+    pub sync_losses: u64,
+    /// MP2: bytes skipped while re-syncing
+    pub skipped_bytes: u64,
+    #[serde(skip)]
+    synced_once: bool,
+}
+
+impl SubchannelStats {
+    pub(crate) fn new(scid: u8, codec: AudioCodec) -> Self {
+        Self {
+            scid,
+            codec: Some(codec),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn sync_ok(&mut self) {
+        self.in_sync = true;
+        self.synced_once = true;
+    }
+
+    pub(crate) fn sync_lost(&mut self) {
+        if self.in_sync {
+            self.sync_losses += 1;
+        }
+        self.in_sync = false;
+    }
+
+    /// true once the first sync was achieved - errors count from then on
+    pub(crate) fn counting(&self) -> bool {
+        self.synced_once
+    }
+}
+
 /// Per-subchannel audio extractor - DAB+ or DAB, depending on the signalled codec.
 #[derive(Debug)]
 pub enum AudioExtractor {
@@ -216,6 +266,13 @@ impl AudioExtractor {
             AudioExtractor::Mp2(x) => x.feed(&data[..f_len.min(data.len())]),
         }
     }
+
+    pub fn stats(&self) -> &SubchannelStats {
+        match self {
+            AudioExtractor::Aac(x) => &x.stats,
+            AudioExtractor::Mp2(x) => &x.stats,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -233,11 +290,13 @@ pub struct AacpExctractor {
     au_frames: Vec<Vec<u8>>,
     pad_decoder: PadDecoder,
     pub extract_pad: bool,
+    pub stats: SubchannelStats,
 }
 
 impl AacpExctractor {
     pub fn new(scid: u8) -> Self {
         Self {
+            stats: SubchannelStats::new(scid, AudioCodec::Aac),
             scid,
             f_len: 0,
             f_count: 0,
@@ -305,12 +364,18 @@ impl AacpExctractor {
             }
             self.f_sync += 1;
 
+            if self.stats.counting() {
+                self.stats.superframe_errors += 1;
+            }
+            self.stats.sync_lost();
+
             return Ok(FeedResult::Buffering);
         }
 
         if self.f_sync > 0 {
             self.f_sync = 0;
         }
+        self.stats.sync_ok();
 
         if self.audio_format.is_none() && self.sf_buff.len() >= 11 {
             match AudioFormat::from_bytes(&self.sf_buff, self.sf_len) {
@@ -330,6 +395,7 @@ impl AacpExctractor {
 
             if end > self.sf_len || end <= start + 2 {
                 log::warn!("AU[{}]: invalid bounds {}..{}", i, start, end);
+                self.stats.frame_errors += 1;
                 continue;
             }
 
@@ -342,11 +408,13 @@ impl AacpExctractor {
 
             if au_crc_stored != au_crc_calced {
                 log::warn!("AD: AU CRC mismatch!");
+                self.stats.frame_errors += 1;
                 continue;
             }
 
             // copy AU frames to buffer. do not forget to remove last two bytes (CRC)
             self.au_frames.push(au_data[..au_len - 2].to_vec());
+            self.stats.frames += 1;
 
             let pad = Self::extract_pad(&au_data[..au_len - 2]);
             if let Some(pad) = pad {

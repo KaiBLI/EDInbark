@@ -13,7 +13,7 @@
 //! ```
 
 use super::bus::{emit_event, DabEvent};
-use super::msc::{AudioCodec, AudioFormat, AudioResult, FeedError, FeedResult};
+use super::msc::{AudioCodec, AudioFormat, AudioResult, FeedError, FeedResult, SubchannelStats};
 use super::pad::PadDecoder;
 use derive_more::Debug;
 use log;
@@ -181,11 +181,13 @@ pub struct Mp2Extractor {
     frames: Vec<Vec<u8>>,
     pad_decoder: PadDecoder,
     pub extract_pad: bool,
+    pub stats: SubchannelStats,
 }
 
 impl Mp2Extractor {
     pub fn new(scid: u8) -> Self {
         Self {
+            stats: SubchannelStats::new(scid, AudioCodec::Mp2),
             scid,
             buf: Vec::with_capacity(2 * MAX_FRAME_LEN),
             sync: None,
@@ -213,13 +215,17 @@ impl Mp2Extractor {
                 self.extract_pad(&h, &frame);
             }
             self.frames.push(frame);
+            self.stats.frames += 1;
+            self.stats.sync_ok();
         }
 
         // never let garbage accumulate (e.g. a non-audio subchannel)
         if self.buf.len() > 2 * MAX_FRAME_LEN {
             let excess = self.buf.len() - MAX_FRAME_LEN;
             self.buf.drain(..excess);
+            self.skipped(excess);
             self.sync = None;
+            self.stats.sync_lost();
         }
 
         if self.frames.len() < FRAMES_PER_RESULT {
@@ -258,7 +264,9 @@ impl Mp2Extractor {
                     _ => {
                         log::debug!("[{:2}] MP2 sync lost", self.scid);
                         self.sync = None;
+                        self.stats.sync_lost();
                         self.buf.drain(..1);
+                        self.skipped(1);
                         continue;
                     }
                 }
@@ -275,10 +283,12 @@ impl Mp2Extractor {
                 let keep = HEADER_LEN - 1;
                 let drop = self.buf.len() - keep;
                 self.buf.drain(..drop);
+                self.skipped(drop);
                 return None;
             };
 
             self.buf.drain(..pos);
+            self.skipped(pos);
 
             let h = Mp2Header::parse(&self.buf).unwrap();
             let len = h.frame_len();
@@ -302,8 +312,16 @@ impl Mp2Extractor {
                 _ => {
                     // false sync - skip this byte and keep searching
                     self.buf.drain(..1);
+                    self.skipped(1);
                 }
             }
+        }
+    }
+
+    /// count bytes dropped while (re-)syncing - not during the initial sync
+    fn skipped(&mut self, bytes: usize) {
+        if self.stats.counting() {
+            self.stats.skipped_bytes += bytes as u64;
         }
     }
 
