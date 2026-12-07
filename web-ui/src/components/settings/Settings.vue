@@ -1,12 +1,28 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useColorMode } from '@vueuse/core'
 import { usePlayerStore } from '@/stores/player'
+import { useEDIStore } from '@/stores/edi'
 
 import IconTheme from '@/components/icons/IconTheme.vue'
 import Input from '@/components/ui/Input.vue'
 
 const { volume } = storeToRefs(usePlayerStore())
+const { selectedService } = storeToRefs(useEDIStore())
+
+// decoder used for the selected service, based on its audio format
+// (DAB+ = AAC via faad2, DAB = MP2 via symphonia / wasm)
+const decoderName = computed(() => {
+  switch (selectedService.value?.audioFormat?.kind) {
+    case 'aac':
+      return 'FAAD2Decoder'
+    case 'mp2':
+      return 'Mp2Decoder (symphonia)'
+    default:
+      return '–'
+  }
+})
 
 const { store: theme } = useColorMode({
   attribute: 'data-theme',
@@ -28,7 +44,7 @@ const toggleTheme = () => {
     </div>
     <div class="decoder">
       <span>Decoder:</span>
-      <span>FAAD2Decoder</span>
+      <span>{{ decoderName }}</span>
     </div>
   </div>
 </template>

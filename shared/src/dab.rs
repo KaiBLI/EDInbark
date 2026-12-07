@@ -141,18 +141,6 @@ impl DabSource {
                             let slice_data = &tag.value[3..];
                             let slice_len = (tag.len / 8).saturating_sub(3);
 
-                            if scid == 0 {
-                                let dbg = &slice_data[..slice_len.min(slice_data.len())];
-                                let head = &dbg[..dbg.len().min(8)];
-                                let tail = &dbg[dbg.len().saturating_sub(8)..];
-
-                                // until here dablin & edinburgh behave IDENTICA!
-                                println!(
-                                    "SLICE: scid={} len={} head={:02X?} tail={:02X?}",
-                                    scid, slice_len, head, tail
-                                );
-                            }
-
                             // the extractor depends on the codec signalled in FIG 0/2 (ASCTy).
                             // until it is known (or for non-audio subchannels) data is skipped.
                             let Some(codec) = self.ensemble.audio_codec(scid) else {
