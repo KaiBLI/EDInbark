@@ -158,7 +158,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 if !scid_selected {
                     let svc = e.services.iter().find(|s| s.sid == sid);
-                    let component = svc.and_then(|s| s.components.first());
+                    let component = svc.and_then(|s| s.primary_component());
 
                     if let Some(c) = component {
                         let scid = Arc::clone(&scid);
@@ -396,7 +396,7 @@ fn print_ensemble(ensemble: &Ensemble) {
         sorted_services.sort_by_key(|svc| svc.label.as_deref().unwrap_or("").to_lowercase());
 
         for service in sorted_services {
-            let comp = service.components.first();
+            let comp = service.primary_component();
 
             let (codec, bitrate, scid) = if let Some(c) = comp {
                 let af = c.audio_format.as_ref();

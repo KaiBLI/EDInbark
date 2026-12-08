@@ -8,8 +8,9 @@ import HexValue from '@/components/ui/HexValue.vue'
 const ediStore = useEDIStore()
 const { ensemble, audioFormats } = storeToRefs(ediStore)
 
+// `scid`: sub-channel of the service component
 defineEmits<{
-  (event: 'select', sid: number): void
+  (event: 'select', scid: number): void
 }>()
 
 const services = computed(() => {
@@ -17,13 +18,19 @@ const services = computed(() => {
 
   return ensemble.value.services
     .flatMap((svc) => {
+      const hasSecondary = svc.components.some((c) => !c.primary)
+
       return svc.components.map((comp) => {
         const subchannel = ensemble.value.subchannels.find((sc) => sc.id === comp.subchannel_id)
 
         return {
           sid: svc.sid,
-          label: svc.label,
-          short_label: svc.short_label,
+          // a secondary component is named by its component label (FIG 1/4)
+          label: (!comp.primary && comp.label) || svc.label,
+          short_label: (!comp.primary && comp.short_label) || svc.short_label,
+          // "Primary" / "Secondary" only for services offering a secondary component
+          role: hasSecondary ? (comp.primary ? 'Primary' : 'Secondary') : null,
+          scids: comp.scids,
           scid: comp.scid,
           language: comp.language,
           user_apps: comp.user_apps,
@@ -43,11 +50,19 @@ const services = computed(() => {
         class="service"
         v-for="(svc, index) in services ?? []"
         :key="`table-svc-${index}`"
-        @click.prevent="$emit('select', svc.sid)"
+        @click.prevent="$emit('select', svc.scid)"
       >
         <span class="scid">{{ svc.scid }}</span>
         <HexValue class="sid" :value="svc.sid" />
-        <span class="label">{{ svc?.label ?? '-' }}</span>
+        <span class="label">
+          <span>{{ svc?.label ?? '-' }}</span>
+          <span
+            v-if="svc.role"
+            :class="['role', { 'role--secondary': svc.role === 'Secondary' }]"
+            :title="svc.scids != null ? `SCIdS ${svc.scids}` : undefined"
+            >{{ svc.role }}</span
+          >
+        </span>
         <span class="short-label">{{ svc?.short_label ?? '-' }}</span>
         <span class="language">{{ svc?.language ?? '-' }}</span>
         <span class="user-apps">
@@ -108,6 +123,24 @@ const services = computed(() => {
 
     > .scid {
       text-align: end;
+    }
+
+    > .label {
+      display: flex;
+      gap: 6px;
+      align-items: baseline;
+
+      > .role {
+        padding: 0 4px;
+        font-size: var(--t-fs-xs);
+        border-radius: var(--b-r-s);
+        border: 1px solid hsl(var(--c-cta));
+
+        &.role--secondary {
+          background: hsl(var(--c-cta));
+          color: hsl(var(--c-cta-fg));
+        }
+      }
     }
 
     > .audio-format {

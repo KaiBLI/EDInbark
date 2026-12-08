@@ -685,22 +685,24 @@ class EDInbark {
     return await this.fadeTo(0.0, time)
   }
 
-  async playService(sid: number): Promise<void> {
-    console.debug('EDInbark: play service', sid)
+  // `scid`: sub-channel of the service component (service list row) to play -
+  // a primary or secondary component
+  async playService(scid: number): Promise<void> {
+    console.debug('EDInbark: play service component', scid)
 
     // called from a user gesture (or media session action): the context may be
     // suspended (autoplay policy, or iOS after locking the phone)
     this.resumeAudio()
 
-    if (this.decodeAudio && sid === this.selectedService.value?.sid) {
-      console.info('EDInbark: already playing service', sid)
+    if (this.decodeAudio && scid === this.selectedService.value?.scid) {
+      console.info('EDInbark: already playing service component', scid)
       return
     }
 
     if (this.decodeAudio) {
       await this.fadeOut(0.1)
     }
-    this.selectService(sid)
+    this.selectService(scid)
     this.decodeAudio = true
   }
 
@@ -820,7 +822,7 @@ const mediaSession = useMediaSession({
   services,
   state: playerState,
   ensembleLabel: computed(() => ensemble.value?.label),
-  play: (sid) => edinbark.playService(sid),
+  play: (scid) => edinbark.playService(scid),
   stop: () => edinbark.stopService(),
   // iOS: the element that plays the actual audio
   mediaElement: edinbark.outputElement,
@@ -834,7 +836,7 @@ document.addEventListener('visibilitychange', () => {
 })
 
 // UI play / stop go through the media session, so it is started from the user gesture
-const playService = (sid: number) => mediaSession.play(sid)
+const playService = (scid: number) => mediaSession.play(scid)
 const stopService = () => mediaSession.stop()
 
 /*
@@ -923,7 +925,7 @@ const toggleStatistics = () => {
         </div>
       </template>
       <template #sub-content>
-        <ServiceTable v-if="serviceTableExpanded" @select="(sid) => playService(sid)" />
+        <ServiceTable v-if="serviceTableExpanded" @select="(scid) => playService(scid)" />
         <EnsembleDiscovery v-if="ensembleDiscoveryExpanded" @select="selectEnsemble" />
         <Statistics
           v-if="statisticsExpanded"
@@ -939,8 +941,8 @@ const toggleStatistics = () => {
 
     <Panel class="service-list">
       <ServiceList
-        @play="(sid) => playService(sid)"
-        @select="(sid) => playService(sid)"
+        @play="(scid) => playService(scid)"
+        @select="(scid) => playService(scid)"
         @stop="() => stopService()"
       />
     </Panel>

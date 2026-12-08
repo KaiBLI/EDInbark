@@ -22,7 +22,8 @@ interface Options {
   services: Ref<MediaService[]>
   state: Ref<Types.PlayerState>
   ensembleLabel: Ref<string | undefined>
-  play: (sid: number) => Promise<void> | void
+  // `scid`: sub-channel of the service component to play
+  play: (scid: number) => Promise<void> | void
   stop: () => Promise<void> | void
   // element that plays the actual audio (iOS). if given, it is used instead of
   // the silent keepalive element.
@@ -63,7 +64,7 @@ export function useMediaSession(options: Options) {
   const ms = supported ? navigator.mediaSession : null
 
   let keepalive: HTMLAudioElement | null = options.mediaElement ?? null
-  let lastSid: number | null = null
+  let lastScid: number | null = null
 
   const activate = () => {
     if (!supported && !keepalive) return
@@ -78,9 +79,9 @@ export function useMediaSession(options: Options) {
     keepalive?.pause()
   }
 
-  const play = async (sid: number) => {
+  const play = async (scid: number) => {
     activate()
-    await options.play(sid)
+    await options.play(scid)
   }
 
   const stop = async () => {
@@ -95,7 +96,7 @@ export function useMediaSession(options: Options) {
     const current = options.service.value
     const idx = current ? list.findIndex((s) => s.scid === current.scid) : -1
     const next = list[(idx + offset + list.length) % list.length]
-    if (next) await play(next.sid)
+    if (next) await play(next.scid)
   }
 
   if (ms) {
@@ -103,8 +104,9 @@ export function useMediaSession(options: Options) {
       [
         'play',
         () => {
-          const sid = options.service.value?.sid ?? lastSid
-          if (sid) play(sid)
+          // sub-channel 0 is valid
+          const scid = options.service.value?.scid ?? lastScid
+          if (scid != null) play(scid)
         },
       ],
       ['pause', () => stop()],
@@ -127,7 +129,7 @@ export function useMediaSession(options: Options) {
         const artist = dlPlusValue(svc, 'ITEM_ARTIST')
         const title = dlPlusValue(svc, 'ITEM_TITLE')
         return {
-          sid: svc?.sid,
+          scid: svc?.scid,
           station: svc?.label?.trim(),
           // "Artist - Title" from DL+, otherwise the plain DL text
           text: artist && title ? `${artist} - ${title}` : (title ?? svc?.dl?.label?.trim()),
@@ -137,7 +139,7 @@ export function useMediaSession(options: Options) {
         }
       },
       (m) => {
-        if (m.sid) lastSid = m.sid
+        if (m.scid != null) lastScid = m.scid
         if (!m.station) {
           ms.metadata = null
           return

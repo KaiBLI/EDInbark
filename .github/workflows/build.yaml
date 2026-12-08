@@ -52,6 +52,9 @@ jobs:
       - name: Test edinbark-stream-server
         run: cargo test --package edinbark-stream-server
 
+      - name: Test shared
+        run: cargo test --package shared
+
       - name: Install wasm-pack
         run: cargo install wasm-pack
 

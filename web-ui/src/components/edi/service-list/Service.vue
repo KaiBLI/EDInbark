@@ -7,9 +7,10 @@ import IconPause from '@/components/icons/IconPause.vue'
 import { computed } from 'vue'
 
 const props = defineProps<{ service: Types.Service }>()
+// `scid`: sub-channel of the service component - identifies the row
 defineEmits<{
-  (event: 'select', sid: number): void
-  (event: 'play', sid: number): void
+  (event: 'select', scid: number): void
+  (event: 'play', scid: number): void
   (event: 'stop'): void
 }>()
 
@@ -29,6 +30,22 @@ const system = computed(() => {
       return 'DAB+'
     case 'mp2':
       return 'DAB'
+    default:
+      return null
+  }
+})
+
+// primary / secondary service component - like the "secondary" indicator of
+// early DAB receivers. only shown for services offering a secondary component.
+const role = computed(() => {
+  switch (props.service?.role) {
+    case 'primary':
+      return { text: 'Primary', title: 'Primary service component - secondary on air' }
+    case 'secondary':
+      return {
+        text: 'Secondary',
+        title: `Secondary service component of ${props.service?.serviceLabel ?? 'this station'}`,
+      }
     default:
       return null
   }
@@ -63,9 +80,12 @@ const formatTitle = computed(() => {
 </script>
 
 <template>
-  <div @click.prevent="$emit('select', service.sid)" class="service">
+  <div
+    @click.prevent="$emit('select', service.scid!)"
+    :class="['service', { secondary: service.role === 'secondary' }]"
+  >
     <div class="controls">
-      <button class="play" v-if="!isPlaying" @click.prevent.stop="$emit('play', service.sid)">
+      <button class="play" v-if="!isPlaying" @click.prevent.stop="$emit('play', service.scid!)">
         <IconPlay />
       </button>
       <button class="pause" v-else @click.prevent.stop="$emit('stop')">
@@ -89,6 +109,12 @@ const formatTitle = computed(() => {
           :title="formatTitle"
           >{{ system }}</span
         >
+        <span
+          v-if="role"
+          :class="['role', service.role === 'secondary' ? 'role--secondary' : 'role--primary']"
+          :title="role.title"
+          >{{ role.text }}</span
+        >
       </div>
     </div>
     <div class="sls">
@@ -108,6 +134,10 @@ const formatTitle = computed(() => {
   gap: 24px;
   padding: 8px;
   cursor: pointer;
+  // listed right below its station: indent to show it belongs to it
+  &.secondary > .svc {
+    padding-left: 12px;
+  }
   > .controls {
     display: flex;
     flex-direction: column;
@@ -199,6 +229,22 @@ const formatTitle = computed(() => {
         &.dab-plus {
           background: hsl(var(--c-mark));
           color: hsl(var(--c-mark-fg));
+        }
+      }
+
+      // same shape as the DAB / DAB+ marker: secondary filled (it is the
+      // temporary one), primary outlined
+      > .role {
+        margin-top: 3px;
+        padding: 1px 4px;
+        font-family: var(--t-family-mono);
+        font-size: var(--t-fs-xs);
+        border-radius: var(--b-r-s);
+        border: 1px solid hsl(var(--c-cta));
+
+        &.role--secondary {
+          background: hsl(var(--c-cta));
+          color: hsl(var(--c-cta-fg));
         }
       }
     }

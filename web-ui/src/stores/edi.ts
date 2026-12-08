@@ -27,36 +27,58 @@ export const useEDIStore = defineStore('edi', () => {
   const dls = ref<Types.DL[]>([])
   const sls = ref<Types.SLS[]>([])
 
-  const selectedSid = ref(0)
+  // a service list row is one service component - identified by its sub-channel
+  // (a secondary component shares the SId of its service)
+  const selectedScid = ref<number | null>(null)
 
   const services = computed(() => {
     if (!ensemble.value) return []
 
     return ensemble.value.services
       .filter((svc) => svc.label !== undefined)
-      .flatMap((svc) =>
-        svc.components.map((comp) => ({
-          sid: svc.sid,
-          scid: comp.scid,
-          label: svc.label,
-          short_label: svc.short_label,
-          language: comp.language,
-          user_apps: comp.user_apps ?? [],
-          subchannel: ensemble.value.subchannels.find((sc) => sc.id === comp.subchannel_id),
-          audioFormat: audioFormats.value.get(comp.scid),
-          // signalled in FIC - known before the first audio frame arrives
-          audioCodec: comp.audio_codec,
-          dl: dls.value.find((v) => v.scid === comp.scid),
-          sls: sls.value.find((v) => v.scid === comp.scid),
-          isPlaying: svc.sid === selectedSid.value && playerStore.state === 'playing',
-          // isPlaying: playerStore.state === 'playing',
-        })),
+      .flatMap((svc) => {
+        // "Primary" / "Secondary" markers only for services offering a secondary component
+        const hasSecondary = svc.components.some((c) => !c.primary)
+
+        return svc.components.map((comp) => {
+          const role: Types.ComponentRole | undefined = hasSecondary
+            ? comp.primary
+              ? 'primary'
+              : 'secondary'
+            : undefined
+
+          return {
+            sid: svc.sid,
+            scid: comp.scid,
+            // a secondary component is named by its component label (FIG 1/4)
+            label: (!comp.primary && comp.label) || svc.label,
+            short_label: (!comp.primary && comp.short_label) || svc.short_label,
+            serviceLabel: svc.label,
+            role,
+            language: comp.language,
+            user_apps: comp.user_apps ?? [],
+            subchannel: ensemble.value.subchannels.find((sc) => sc.id === comp.subchannel_id),
+            audioFormat: audioFormats.value.get(comp.scid),
+            // signalled in FIC - known before the first audio frame arrives
+            audioCodec: comp.audio_codec,
+            dl: dls.value.find((v) => v.scid === comp.scid),
+            sls: sls.value.find((v) => v.scid === comp.scid),
+            isPlaying: comp.scid === selectedScid.value && playerStore.state === 'playing',
+          }
+        })
+      })
+      .sort(
+        (a, b) =>
+          // by station, the primary component first, then its secondary ones
+          a.serviceLabel!.localeCompare(b.serviceLabel!) ||
+          a.sid - b.sid ||
+          Number(a.role === 'secondary') - Number(b.role === 'secondary') ||
+          a.label!.localeCompare(b.label!),
       )
-      .sort((a, b) => a.label!.localeCompare(b.label!))
   })
 
   const selectedService = computed(() => {
-    return services.value.find((svc) => svc.sid === selectedSid.value)
+    return services.value.find((svc) => svc.scid === selectedScid.value)
   })
 
   const ediHost = useStorage('edi/host', 'edi-ch.digris.net', localStorage, {
@@ -87,12 +109,13 @@ export const useEDIStore = defineStore('edi', () => {
     }
     sls.value = []
     slsCacheRequested.clear()
-    selectedSid.value = 0
+    selectedScid.value = null
   }
 
-  const selectService = async (sid: number) => {
-    console.debug('STORE: selectService', sid)
-    selectedSid.value = sid
+  // `scid`: sub-channel of the service component (service list row) to select
+  const selectService = async (scid: number) => {
+    console.debug('STORE: selectService', scid)
+    selectedScid.value = scid
   }
 
   const updateEnsemble = async (val: Types.Ensemble) => {
@@ -104,8 +127,9 @@ export const useEDIStore = defineStore('edi', () => {
     for (const svc of val.services) {
       const key = `${val.eid}:${svc.sid}`
       if (slsCacheRequested.has(key)) continue
-      // components are announced in FIC after the service: wait for them
-      const scids = svc.components.map((c) => c.scid)
+      // components are announced in FIC after the service: wait for them.
+      // the cache holds the station's (primary component's) image only
+      const scids = svc.components.filter((c) => c.primary).map((c) => c.scid)
       if (!scids.length) continue
       slsCacheRequested.add(key)
       restoreSLS(val.eid, svc.sid, scids)
@@ -141,8 +165,9 @@ export const useEDIStore = defineStore('edi', () => {
     const eid = ensemble.value.eid
     if (!eid || !val.mimetype) return
 
+    // cached per station (eid:sid): images of its primary component only
     const sids = ensemble.value.services
-      .filter((svc) => svc.components.some((c) => c.scid === val.scid))
+      .filter((svc) => svc.components.some((c) => c.primary && c.scid === val.scid))
       .map((svc) => svc.sid)
 
     for (const sid of sids) {
@@ -239,7 +264,7 @@ export const useEDIStore = defineStore('edi', () => {
     ensemble,
     services,
     selectedService,
-    selectedSid,
+    selectedScid,
     audioFormats,
     // settings
     ediHost,

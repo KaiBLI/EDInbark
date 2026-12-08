@@ -20,12 +20,29 @@ export interface ServiceComponent {
   language?: string
   user_apps?: string[] // or Types.UserApplication if enum-based
   audio_codec?: AudioCodec // signalled in FIG 0/2 (ASCTy)
+  // P/S flag of FIG 0/2
+  primary: boolean
+  // SCIdS (FIG 0/8): component within the service, 0 = primary
+  scids?: number
+  // service component label (FIG 1/4) - secondary components only
+  label?: string
+  short_label?: string
 }
+
+// only set if the service has secondary components: a single component
+// service carries no marker
+export type ComponentRole = 'primary' | 'secondary'
 
 export interface Service {
   sid: number
+  // service list row: sub-channel of the component - identifies the row
+  scid?: number
+  // the service label - for a secondary component its component label
   label?: string
   short_label?: string
+  // label of the service (station) the component belongs to
+  serviceLabel?: string
+  role?: ComponentRole
   subchannel?: Subchannel
   components: ServiceComponent[]
   audioFormat?: AudioFormat

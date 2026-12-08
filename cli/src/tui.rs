@@ -95,7 +95,7 @@ impl TuiState {
             .services
             .iter()
             .map(|svc| {
-                let scid = svc.components.first().map(|c| c.scid).unwrap_or(0);
+                let scid = svc.primary_component().map(|c| c.scid).unwrap_or(0);
 
                 let subchannel = ensemble
                     .subchannels
@@ -103,7 +103,7 @@ impl TuiState {
                     .find(|sub| sub.id == scid)
                     .cloned();
 
-                let audio_format = svc.components.first().and_then(|c| c.audio_format.clone());
+                let audio_format = svc.primary_component().and_then(|c| c.audio_format.clone());
 
                 ServiceRow {
                     sid: format!("0x{:04X}", svc.sid),

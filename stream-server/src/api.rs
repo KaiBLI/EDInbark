@@ -79,16 +79,17 @@ fn parse_sid(s: &str) -> Result<u16, ApiError> {
     parsed.map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid service id: {}", s)))
 }
 
-/// Subchannel carrying the audio of service `sid`
+/// Subchannel carrying the audio of service `sid`: its primary component, or
+/// the first audio component if the primary one is not audio
 async fn resolve_service(source: &Source, sid: u16) -> Result<u8, ApiError> {
     source
         .wait_for(ENSEMBLE_TIMEOUT, move |state| {
             let ensemble = state.ensemble.as_ref()?;
             let service = ensemble.services.iter().find(|s| s.sid == sid)?;
             service
-                .components
-                .iter()
-                .find(|c| c.audio_codec.is_some())
+                .primary_component()
+                .filter(|c| c.audio_codec.is_some())
+                .or_else(|| service.components.iter().find(|c| c.audio_codec.is_some()))
                 .and_then(|c| c.subchannel_id)
         })
         .await

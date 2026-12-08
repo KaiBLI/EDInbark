@@ -159,7 +159,8 @@ fn run(
 
             // (re)start ffmpeg when the input sample rate changes
             if encoder.as_ref().map(|e| e.samplerate) != Some(samplerate) {
-                encoder = None;
+                // stop the old ffmpeg first: it flushes its output to `out`
+                drop(encoder.take());
                 match Encoder::spawn(samplerate, out.clone(), cfg) {
                     Ok(e) => encoder = Some(e),
                     Err(e) => {

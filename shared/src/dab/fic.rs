@@ -143,70 +143,96 @@ impl Fig0_1 {
 #[derive(Debug, Serialize)]
 pub struct Fig0_2 {
     base: Fig0,
-    pub services: Vec<ServiceComponent>,
+    pub services: Vec<ServiceOrganization>,
+}
+
+/// One service of FIG 0/2. All components of a service are signalled together
+/// in one field (EN 300 401, clause 6.3.1): a component missing here is no
+/// longer part of the service.
+#[derive(Debug, Serialize)]
+pub struct ServiceOrganization {
+    pub sid: u16,
+    /// all components except conditional access (CA) ones
+    pub components: Vec<ServiceComponent>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ServiceComponent {
-    pub sid: u16,
     pub tmid: u8,
-    /// ASCTy (TMId 0) / DSCTy (TMId 1) - 6 bits. Meaningless for TMId 3 (packet mode).
+    /// ASCTy (TMId 0) / DSCTy (TMId 1) - 6 bits. 0 for TMId 3 (packet mode).
     pub ascty: u8,
-    pub scid: u8,
+    /// SubChId - stream mode (TMId 0 / 1) only
+    pub subchid: Option<u8>,
+    /// SCId - packet mode (TMId 3) only
+    pub scid: Option<u16>,
+    /// P/S flag: primary (true) or secondary (false) service component
     pub primary: bool,
     pub ca: bool,
 }
 
 impl Fig0_2 {
-    // FIG 0/2 - Service organization (MCI)
+    // FIG 0/2 - Basic service and service component definition (MCI), clause 6.3.1
     pub fn from_bytes(base: Fig0, data: &[u8]) -> Result<Self, FigError> {
+        // data services (P/D = 1) use 32-bit SIds: not modelled (yet)
+        if base.pd {
+            return Ok(Self {
+                base,
+                services: Vec::new(),
+            });
+        }
+
         let mut offset = 0;
         let mut services = Vec::new();
 
-        while offset + 2 <= data.len() {
-            // service ID (SID) - first two bytes
-            let sid = u16::from_be_bytes([data[offset], data[offset + 1]]);
-            offset += 2;
-
-            // check remaining bytes
-            if offset >= data.len() {
+        while offset < data.len() {
+            // SId (16 bit), Rfa (1), CAId (3), number of service components (4)
+            if offset + 3 > data.len() {
                 return Err(FigError::InvalidSize { l: data.len() });
             }
 
-            let num_components = data[offset] & 0x0F; // Number of service components
-            offset += 1;
+            let sid = u16::from_be_bytes([data[offset], data[offset + 1]]);
+            let num_components = data[offset + 2] & 0x0F;
+            offset += 3;
+
+            let mut components = Vec::new();
 
             for _ in 0..num_components {
-                if offset + 1 >= data.len() {
+                if offset + 2 > data.len() {
                     return Err(FigError::InvalidSize { l: data.len() });
                 }
 
-                let tmid = (data[offset] & 0xC0) >> 6; // transport Mechanism ID
-                let ascty = data[offset] & 0x3F; // audio / data service component type
-                let scid = data[offset + 1] >> 2; // subchannel ID
-                let primary = (data[offset + 1] & 0x02) != 0; // primary component flag
-                let ca = (data[offset + 1] & 0x01) != 0; // conditional Access flag
+                let (b0, b1) = (data[offset], data[offset + 1]);
                 offset += 2;
 
-                // ASCTy (TMId 0 only):
-                //  0: DAB  (MPEG-1/2 Audio Layer II)
-                // 63: DAB+ (HE-AAC v2)
+                let tmid = b0 >> 6; // transport mechanism ID
+                let primary = (b1 & 0x02) != 0; // P/S flag
+                let ca = (b1 & 0x01) != 0; // conditional access flag
+
+                let (ascty, subchid, scid) = match tmid {
+                    // stream mode audio / data: ASCTy / DSCTy (6), SubChId (6)
+                    //  ASCTy  0: DAB  (MPEG-1/2 Audio Layer II)
+                    //  ASCTy 63: DAB+ (HE-AAC v2)
+                    0 | 1 => (b0 & 0x3F, Some(b1 >> 2), None),
+                    // packet mode data: SCId (12)
+                    3 => (0, None, Some((((b0 & 0x3F) as u16) << 6) | (b1 >> 2) as u16)),
+                    // reserved
+                    _ => continue,
+                };
 
                 // ignore CA (Conditional Access) components
                 if !ca {
-                    services.push(ServiceComponent {
-                        sid,
+                    components.push(ServiceComponent {
                         tmid,
                         ascty,
+                        subchid,
                         scid,
                         primary,
                         ca,
                     });
-
-                    // log::debug!("FIG0/2: SID: 0x{:04X}, TMID: {}, scid: {}, Primary: {}, CA: {}",
-                    //            sid, tmid, scid, primary, ca);
                 }
             }
+
+            services.push(ServiceOrganization { sid, components });
         }
 
         Ok(Self { base, services })
@@ -324,6 +350,87 @@ impl Fig0_5 {
         // log::debug!("FIG0/5: SVC: {:?}", services);
 
         Ok(Self { base, services })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Fig0_8 {
+    base: Fig0,
+    pub components: Vec<ComponentGlobalDefinition>,
+}
+
+/// Links a service component - identified by SId + SCIdS - to its sub-channel
+/// (short form) or packet mode SCId (long form).
+#[derive(Debug, Serialize)]
+pub struct ComponentGlobalDefinition {
+    pub sid: u16,
+    /// SCIdS: 0 for the primary component, a different non-zero value for
+    /// each secondary component of the service.
+    pub scids: u8,
+    /// SubChId - short form (L/S = 0)
+    pub subchid: Option<u8>,
+    /// SCId - long form (L/S = 1)
+    pub scid: Option<u16>,
+}
+
+impl Fig0_8 {
+    // FIG 0/8 - Service component global definition (MCI), clause 6.3.5
+    pub fn from_bytes(base: Fig0, data: &[u8]) -> Result<Self, FigError> {
+        // data services (P/D = 1) use 32-bit SIds: not modelled (yet)
+        if base.pd {
+            return Ok(Self {
+                base,
+                components: Vec::new(),
+            });
+        }
+
+        let mut offset = 0;
+        let mut components = Vec::new();
+
+        while offset < data.len() {
+            // SId (16), Ext flag (1), Rfa (3), SCIdS (4), first byte of the identifier
+            if offset + 4 > data.len() {
+                return Err(FigError::InvalidSize { l: data.len() });
+            }
+
+            let sid = u16::from_be_bytes([data[offset], data[offset + 1]]);
+            let ext_flag = (data[offset + 2] & 0x80) != 0;
+            let scids = data[offset + 2] & 0x0F;
+            offset += 3;
+
+            let ls_flag = (data[offset] & 0x80) != 0;
+            let (subchid, scid) = if ls_flag {
+                // long form: L/S (1), Rfa (3), SCId (12)
+                if offset + 2 > data.len() {
+                    return Err(FigError::InvalidSize { l: data.len() });
+                }
+                let scid = u16::from_be_bytes([data[offset] & 0x0F, data[offset + 1]]);
+                offset += 2;
+                (None, Some(scid))
+            } else {
+                // short form: L/S (1), Rfu (1), SubChId (6)
+                let subchid = data[offset] & 0x3F;
+                offset += 1;
+                (Some(subchid), None)
+            };
+
+            // optional 8-bit Rfa field
+            if ext_flag {
+                if offset + 1 > data.len() {
+                    return Err(FigError::InvalidSize { l: data.len() });
+                }
+                offset += 1;
+            }
+
+            components.push(ComponentGlobalDefinition {
+                sid,
+                scids,
+                subchid,
+                scid,
+            });
+        }
+
+        Ok(Self { base, components })
     }
 }
 
@@ -521,12 +628,23 @@ pub struct Fig0_13 {
 #[derive(Debug, Serialize)]
 pub struct ServiceUA {
     pub sid: u16,
+    /// SCIdS: identifies the component within the service (0 = primary), as
+    /// signalled in FIG 0/8. A value, not a bit mask.
     pub scids: u8,
     pub uas: Vec<tables::UserApplication>,
 }
 
 impl Fig0_13 {
+    // FIG 0/13 - User application information (MCI), clause 6.3.6
     pub fn from_bytes(base: Fig0, data: &[u8]) -> Result<Self, FigError> {
+        // data services (P/D = 1) use 32-bit SIds: not modelled (yet)
+        if base.pd {
+            return Ok(Self {
+                base,
+                services: Vec::new(),
+            });
+        }
+
         let mut services = Vec::new();
         let mut offset = 0;
 
@@ -627,17 +745,15 @@ pub struct Fig1_1 {
 
 impl Fig1_1 {
     pub fn from_bytes(base: Fig1, data: &[u8]) -> Result<Self, FigError> {
-        if data.len() < 18 {
+        // SId (2), character field (16), character flag field (2)
+        if data.len() < 20 {
             return Err(FigError::InvalidSize { l: data.len() });
         }
 
         let sid = u16::from_be_bytes([data[0], data[1]]);
         let label_bytes = &data[2..18];
-        let label = Self::label_str(label_bytes);
-        let short_label =
-            Self::short_label_str(label_bytes, u16::from_be_bytes([data[18], data[19]]));
-
-        // let (label, short_label) = Self::decode_label(&data[2..19]);
+        let label = label_str(label_bytes);
+        let short_label = short_label_str(label_bytes, u16::from_be_bytes([data[18], data[19]]));
 
         Ok(Self {
             base,
@@ -646,33 +762,67 @@ impl Fig1_1 {
             short_label,
         })
     }
-
-    fn label_str(label_bytes: &[u8]) -> String {
-        String::from_utf8_lossy(label_bytes).trim_end().to_string()
-    }
-
-    fn short_label_str(label_bytes: &[u8], mask: u16) -> String {
-        let mut short_label = String::new();
-
-        for (i, &byte) in label_bytes.iter().enumerate() {
-            if mask & (1 << (15 - i)) != 0 {
-                short_label.push(byte as char);
-            }
-        }
-
-        short_label.trim().to_string()
-    }
 }
 
+fn label_str(label_bytes: &[u8]) -> String {
+    String::from_utf8_lossy(label_bytes).trim_end().to_string()
+}
+
+fn short_label_str(label_bytes: &[u8], mask: u16) -> String {
+    let mut short_label = String::new();
+
+    for (i, &byte) in label_bytes.iter().enumerate() {
+        if mask & (1 << (15 - i)) != 0 {
+            short_label.push(byte as char);
+        }
+    }
+
+    short_label.trim().to_string()
+}
+
+/// Service component label - names a secondary service component in service
+/// lists (e.g. "Two Plus" of the service "Radio Two"). Never signalled for
+/// primary components: they are named by the service label.
 #[derive(Debug, Serialize)]
 pub struct Fig1_4 {
     base: Fig1,
+    pub sid: u16,
+    /// SCIdS of the component, as signalled in FIG 0/8
+    pub scids: u8,
+    pub label: String,
+    pub short_label: String,
 }
 impl Fig1_4 {
-    pub fn from_bytes(base: Fig1, _data: &[u8]) -> Result<Self, FigError> {
-        // implement decoding here
+    // FIG 1/4 - Service component label (SI), clause 8.1.14.3
+    pub fn from_bytes(base: Fig1, data: &[u8]) -> Result<Self, FigError> {
+        if data.is_empty() {
+            return Err(FigError::NoData);
+        }
 
-        Ok(Self { base })
+        // identifier field: P/D (1), Rfa (3), SCIdS (4), SId (16 or 32)
+        if (data[0] & 0x80) != 0 {
+            // data services (32-bit SIds): not modelled (yet)
+            return Err(FigError::DataService);
+        }
+
+        // identifier field (3), character field (16), character flag field (2)
+        if data.len() < 21 {
+            return Err(FigError::InvalidSize { l: data.len() });
+        }
+
+        let scids = data[0] & 0x0F;
+        let sid = u16::from_be_bytes([data[1], data[2]]);
+        let label_bytes = &data[3..19];
+        let label = label_str(label_bytes);
+        let short_label = short_label_str(label_bytes, u16::from_be_bytes([data[19], data[20]]));
+
+        Ok(Self {
+            base,
+            sid,
+            scids,
+            label,
+            short_label,
+        })
     }
 }
 
@@ -683,6 +833,7 @@ pub enum Fig {
     F0_2(Fig0_2),
     F0_3(Fig0_3),
     F0_5(Fig0_5),
+    F0_8(Fig0_8),
     F0_9(Fig0_9),
     F0_10(Fig0_10),
     F0_13(Fig0_13),
@@ -702,6 +853,12 @@ pub enum FigError {
 
     #[error("Missing FIG data")]
     NoData,
+
+    #[error("Data services (32-bit SId) are not supported")]
+    DataService,
+
+    #[error("MCI of the next configuration")]
+    NextConfiguration,
 }
 
 #[derive(Debug, Error)]
@@ -813,12 +970,20 @@ impl FicDecoder {
 
         let base = Fig0 { cn, oe, pd, ext };
 
+        // in the MCI extensions the C/N flag marks the configuration that
+        // follows a multiplex reconfiguration (clause 6.2): applying it early
+        // would e.g. drop a component that is still on air.
+        if cn && matches!(ext, 1 | 2 | 3 | 8 | 13) {
+            return Err(FigError::NextConfiguration);
+        }
+
         match ext {
             0 => Ok(Fig::F0_0(Fig0_0::from_bytes(base, &data[1..])?)),
             1 => Ok(Fig::F0_1(Fig0_1::from_bytes(base, &data[1..])?)),
             2 => Ok(Fig::F0_2(Fig0_2::from_bytes(base, &data[1..])?)),
             3 => Ok(Fig::F0_3(Fig0_3::from_bytes(base, &data[1..])?)),
             5 => Ok(Fig::F0_5(Fig0_5::from_bytes(base, &data[1..])?)),
+            8 => Ok(Fig::F0_8(Fig0_8::from_bytes(base, &data[1..])?)),
             9 => Ok(Fig::F0_9(Fig0_9::from_bytes(base, &data[1..])?)),
             10 => Ok(Fig::F0_10(Fig0_10::from_bytes(base, &data[1..])?)),
             13 => Ok(Fig::F0_13(Fig0_13::from_bytes(base, &data[1..])?)),
@@ -881,6 +1046,142 @@ mod tests {
         let crc = utils::calc_crc16_ccitt(&fib);
         fib.extend_from_slice(&crc.to_be_bytes());
         fib
+    }
+
+    fn fig0(ext: u8, pd: bool) -> Fig0 {
+        Fig0 {
+            cn: false,
+            oe: false,
+            pd,
+            ext,
+        }
+    }
+
+    #[test]
+    fn fig0_2_primary_and_secondary_components() {
+        let data = [
+            0xC2, 0x21, // SId 0xC221
+            0x02, // Rfa 0, CAId 0, 2 components
+            0x00, 0x06 << 2 | 0x02, // TMId 0, ASCTy 0 (DAB), SubChId 6, primary
+            0x3F, 0x07 << 2, // TMId 0, ASCTy 63 (DAB+), SubChId 7, secondary
+        ];
+        let fig = Fig0_2::from_bytes(fig0(2, false), &data).unwrap();
+        assert_eq!(fig.services.len(), 1);
+        let svc = &fig.services[0];
+        assert_eq!(svc.sid, 0xC221);
+        assert_eq!(svc.components.len(), 2);
+        assert_eq!(svc.components[0].subchid, Some(6));
+        assert!(svc.components[0].primary);
+        assert_eq!(svc.components[0].ascty, 0);
+        assert_eq!(svc.components[1].subchid, Some(7));
+        assert!(!svc.components[1].primary);
+        assert_eq!(svc.components[1].ascty, 63);
+    }
+
+    #[test]
+    fn fig0_2_packet_mode_and_ca_components() {
+        let data = [
+            0xC2, 0x21, 0x03, // SId 0xC221, 3 components
+            0x00, 0x05 << 2 | 0x02, // stream audio, SubChId 5, primary
+            0xD5, 0x9C, // TMId 3, SCId 0x567 (0x15 << 6 | 0x27), secondary
+            0x00, 0x09 << 2 | 0x01, // stream audio, SubChId 9, CA
+        ];
+        let fig = Fig0_2::from_bytes(fig0(2, false), &data).unwrap();
+        let comps = &fig.services[0].components;
+        assert_eq!(comps.len(), 2, "CA component is ignored");
+        assert_eq!(comps[1].tmid, 3);
+        assert_eq!(comps[1].subchid, None);
+        assert_eq!(comps[1].scid, Some(0x567));
+    }
+
+    #[test]
+    fn fig0_2_data_services_are_skipped() {
+        // 32-bit SId: would be misread as two services with 16-bit SIds
+        let data = [0xE0, 0x12, 0x34, 0x56, 0x01, 0xC0, 0x04];
+        let fig = Fig0_2::from_bytes(fig0(2, true), &data).unwrap();
+        assert!(fig.services.is_empty());
+    }
+
+    #[test]
+    fn fig0_8_short_and_long_form() {
+        let data = [
+            0xC2, 0x21, 0x01, 0x07, // SId, SCIdS 1, short form SubChId 7
+            0xC2, 0x21, 0x82, 0x85, 0x67, 0x00, // SCIdS 2 + Ext, long form SCId 0x567, Rfa
+            0xC2, 0x22, 0x00, 0x05, // SCIdS 0 (primary), SubChId 5
+        ];
+        let fig = Fig0_8::from_bytes(fig0(8, false), &data).unwrap();
+        assert_eq!(fig.components.len(), 3);
+
+        let c = &fig.components[0];
+        assert_eq!((c.sid, c.scids, c.subchid, c.scid), (0xC221, 1, Some(7), None));
+        let c = &fig.components[1];
+        assert_eq!((c.sid, c.scids, c.subchid, c.scid), (0xC221, 2, None, Some(0x567)));
+        let c = &fig.components[2];
+        assert_eq!((c.sid, c.scids, c.subchid, c.scid), (0xC222, 0, Some(5), None));
+    }
+
+    #[test]
+    fn fig0_8_truncated() {
+        let data = [0xC2, 0x21, 0x81, 0x07]; // Ext flag set, Rfa byte missing
+        assert!(Fig0_8::from_bytes(fig0(8, false), &data).is_err());
+    }
+
+    #[test]
+    fn fig0_13_scids_is_a_value() {
+        let data = [
+            0xC2, 0x21, 0x31, // SId, SCIdS 3, 1 user application
+            0x00, 0x40, // UA type 2 (SlideShow), data length 0
+        ];
+        let fig = Fig0_13::from_bytes(fig0(13, false), &data).unwrap();
+        assert_eq!(fig.services[0].scids, 3);
+        assert_eq!(fig.services[0].uas.len(), 1);
+    }
+
+    #[test]
+    fn fig1_4_service_component_label() {
+        let mut data = vec![0x01, 0xC2, 0x21]; // P/D 0, SCIdS 1, SId 0xC221
+        data.extend_from_slice(b"Radio Two Plus  ");
+        data.extend_from_slice(&[0x00, 0x00]);
+        // short label "Two Plus": characters 6..13
+        let mask: u16 = 0b0000_0011_1111_1100;
+        data[19..21].copy_from_slice(&mask.to_be_bytes());
+
+        let base = Fig1 {
+            charset: 0,
+            oe: false,
+            ext: 4,
+        };
+        let fig = Fig1_4::from_bytes(base, &data).unwrap();
+        assert_eq!(fig.sid, 0xC221);
+        assert_eq!(fig.scids, 1);
+        assert_eq!(fig.label, "Radio Two Plus");
+        assert_eq!(fig.short_label, "Two Plus");
+    }
+
+    #[test]
+    fn fig1_4_data_service_is_not_supported() {
+        let data = [0x81, 0xE0, 0x12, 0x34, 0x56];
+        let base = Fig1 {
+            charset: 0,
+            oe: false,
+            ext: 4,
+        };
+        assert!(matches!(
+            Fig1_4::from_bytes(base, &data),
+            Err(FigError::DataService)
+        ));
+    }
+
+    #[test]
+    fn next_configuration_mci_is_ignored() {
+        // FIG 0/2 header with C/N set
+        let data = [0x82, 0xC2, 0x21, 0x01, 0x00, 0x06 << 2 | 0x02];
+        assert!(matches!(
+            FicDecoder::decode_fig0(&data),
+            Err(FigError::NextConfiguration)
+        ));
+        let data = [0x02, 0xC2, 0x21, 0x01, 0x00, 0x06 << 2 | 0x02];
+        assert!(matches!(FicDecoder::decode_fig0(&data), Ok(Fig::F0_2(_))));
     }
 
     #[test]

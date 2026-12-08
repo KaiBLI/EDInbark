@@ -48,8 +48,18 @@ defineProps<{ level: Types.Level }>()
     -->
     <div class="info">
       <div class="info-section svc">
-        <h2 class="label">{{ service?.label ?? '-' }}</h2>
+        <h2 class="label">
+          <span>{{ service?.label ?? '-' }}</span>
+          <span
+            v-if="service?.role"
+            :class="['role', { 'role--secondary': service.role === 'secondary' }]"
+            >{{ service.role === 'secondary' ? 'Secondary' : 'Primary' }}</span
+          >
+        </h2>
         <div>
+          <span v-if="service?.role === 'secondary' && service?.serviceLabel"
+            >{{ service.serviceLabel }}&nbsp;•&nbsp;</span
+          >
           <span>{{ service?.short_label ?? '-' }}</span>
           <span v-if="service?.short_label">&nbsp;•&nbsp;</span>
           <HexValue :value="service.sid" />
@@ -124,6 +134,24 @@ defineProps<{ level: Types.Level }>()
       > .label {
         margin-bottom: 8px;
         font-size: 1.25rem;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+
+        // same shape as the DAB / DAB+ marker of the service list
+        > .role {
+          padding: 1px 4px;
+          font-family: var(--t-family-mono);
+          font-size: var(--t-fs-xs);
+          font-weight: normal;
+          border-radius: var(--b-r-s);
+          border: 1px solid hsl(var(--c-cta));
+
+          &.role--secondary {
+            background: hsl(var(--c-cta));
+            color: hsl(var(--c-cta-fg));
+          }
+        }
       }
     }
     > .format {

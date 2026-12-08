@@ -8,8 +8,8 @@ const ediStore = useEDIStore()
 const { services } = storeToRefs(ediStore)
 
 defineEmits<{
-  (event: 'select', sid: number): void
-  (event: 'play', sid: number): void
+  (event: 'select', scid: number): void
+  (event: 'play', scid: number): void
   (event: 'stop'): void
 }>()
 </script>
