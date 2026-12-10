@@ -94,6 +94,9 @@ const formatTitle = computed(() => {
     </div>
     <div class="svc">
       <div class="label">
+        <span v-if="service.role === 'secondary'" class="secondary-arrow" aria-hidden="true"
+          >↳</span
+        >
         <span>{{ service?.label ?? '-' }}</span>
       </div>
       <div class="dl">
@@ -174,6 +177,12 @@ const formatTitle = computed(() => {
       grid-area: label;
       display: flex;
       align-items: center;
+
+      // marks a secondary component as belonging to the station above
+      > .secondary-arrow {
+        margin-right: 6px;
+        opacity: 0.6;
+      }
     }
 
     > .dl {
