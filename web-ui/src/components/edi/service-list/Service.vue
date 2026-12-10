@@ -103,18 +103,20 @@ const formatTitle = computed(() => {
       <div class="details">
         <HexValue class="sid" :value="service.sid" />
         <span class="format" :title="formatTitle">{{ formatShort || '-' }}</span>
-        <span
-          v-if="system"
-          :class="['system', system === 'DAB+' ? 'dab-plus' : 'dab']"
-          :title="formatTitle"
-          >{{ system }}</span
-        >
-        <span
-          v-if="role"
-          :class="['role', service.role === 'secondary' ? 'role--secondary' : 'role--primary']"
-          :title="role.title"
-          >{{ role.text }}</span
-        >
+        <div v-if="system || role" class="markers">
+          <span
+            v-if="role"
+            :class="['role', service.role === 'secondary' ? 'role--secondary' : 'role--primary']"
+            :title="role.title"
+            >{{ role.text }}</span
+          >
+          <span
+            v-if="system"
+            :class="['system', system === 'DAB+' ? 'dab-plus' : 'dab']"
+            :title="formatTitle"
+            >{{ system }}</span
+          >
+        </div>
       </div>
     </div>
     <div class="sls">
@@ -217,34 +219,39 @@ const formatTitle = computed(() => {
         font-size: var(--t-fs-xs);
       }
 
-      > .system {
+      // DAB / DAB+ and primary / secondary markers side by side
+      > .markers {
         margin-top: 3px;
-        padding: 1px 4px;
-        font-family: var(--t-family-mono);
-        font-size: var(--t-fs-xs);
-        border-radius: var(--b-r-s);
-        border: 1px solid hsl(var(--c-mark));
+        display: flex;
+        gap: 4px;
 
-        // DAB+ filled, legacy DAB outlined
-        &.dab-plus {
-          background: hsl(var(--c-mark));
-          color: hsl(var(--c-mark-fg));
+        > .system {
+          padding: 1px 4px;
+          font-family: var(--t-family-mono);
+          font-size: var(--t-fs-xs);
+          border-radius: var(--b-r-s);
+          border: 1px solid hsl(var(--c-mark));
+
+          // DAB+ filled, legacy DAB outlined
+          &.dab-plus {
+            background: hsl(var(--c-mark));
+            color: hsl(var(--c-mark-fg));
+          }
         }
-      }
 
-      // same shape as the DAB / DAB+ marker: secondary filled (it is the
-      // temporary one), primary outlined
-      > .role {
-        margin-top: 3px;
-        padding: 1px 4px;
-        font-family: var(--t-family-mono);
-        font-size: var(--t-fs-xs);
-        border-radius: var(--b-r-s);
-        border: 1px solid hsl(var(--c-cta));
+        // same shape as the DAB / DAB+ marker: secondary filled (it is the
+        // temporary one), primary outlined
+        > .role {
+          padding: 1px 4px;
+          font-family: var(--t-family-mono);
+          font-size: var(--t-fs-xs);
+          border-radius: var(--b-r-s);
+          border: 1px solid hsl(var(--c-cta));
 
-        &.role--secondary {
-          background: hsl(var(--c-cta));
-          color: hsl(var(--c-cta-fg));
+          &.role--secondary {
+            background: hsl(var(--c-cta));
+            color: hsl(var(--c-cta-fg));
+          }
         }
       }
     }
