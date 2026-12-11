@@ -7,6 +7,7 @@ import { useEDIStore } from '@/stores/edi'
 
 import IconTheme from '@/components/icons/IconTheme.vue'
 import Input from '@/components/ui/Input.vue'
+import Logo from '@/components/logo/Logo.vue'
 
 const { volume } = storeToRefs(usePlayerStore())
 const { selectedService } = storeToRefs(useEDIStore())
@@ -36,12 +37,15 @@ const toggleTheme = () => {
 
 <template>
   <div class="settings">
-    <div :class="['theme', theme]">
-      <IconTheme @click="toggleTheme()" :size="16" />
+    <div class="left">
+      <div :class="['theme', theme]">
+        <IconTheme @click="toggleTheme()" :size="16" />
+      </div>
+      <div class="volume">
+        <Input type="range" v-model="volume" min="0" max="1" step="0.0025" />
+      </div>
     </div>
-    <div class="volume">
-      <Input type="range" v-model="volume" min="0" max="1" step="0.0025" />
-    </div>
+    <Logo />
     <div class="decoder">
       <span>Decoder:</span>
       <span>{{ decoderName }}</span>
@@ -51,25 +55,31 @@ const toggleTheme = () => {
 
 <style lang="scss" scoped>
 .settings {
-  display: flex;
+  /* left controls | centered logo | decoder info */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   gap: 0.5rem;
   align-items: center;
   padding: 0 0.5rem;
-  > .theme {
+  > .left {
     display: flex;
+    gap: 0.5rem;
     align-items: center;
-    > svg {
-      cursor: pointer;
+    > .theme {
+      display: flex;
+      align-items: center;
+      > svg {
+        cursor: pointer;
+      }
     }
-  }
-  > .volume {
-    display: flex;
-    align-items: center;
+    > .volume {
+      display: flex;
+      align-items: center;
+    }
   }
   > .decoder {
     font-size: var(--t-fs-s);
     font-family: var(--t-family-mono);
-    flex-grow: 1;
     gap: 0.25rem;
     display: flex;
     justify-content: flex-end;
