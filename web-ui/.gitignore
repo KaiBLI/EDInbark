@@ -4,3 +4,6 @@ tmp
 
 # self-signed dev certificate (vite.config.https.ts)
 .certs
+
+# uploaded header logo (vite.config.logo.ts)
+.data

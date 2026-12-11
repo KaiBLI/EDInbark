@@ -6,6 +6,7 @@ import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import wasm from "vite-plugin-wasm"
 import httpsMirror from './vite.config.https'
+import logoStore from './vite.config.logo'
 // import vueDevTools from 'vite-plugin-vue-devtools'
 
 // Default ports: 80 / 443 when they can be bound, otherwise 3001 / 3443.
@@ -53,6 +54,8 @@ export default defineConfig({
     wasm(),
     // dev server: HTTPS (self-signed) in addition to HTTP
     httpsMirror({ port: httpsPort }),
+    // custom header logo, shared by all clients (/logo)
+    logoStore(),
     // vueDevTools(),
   ],
   assetsInclude: ['**/*.wasm'],

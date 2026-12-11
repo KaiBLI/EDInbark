@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useStorage } from '@vueuse/core'
+import { computed, onMounted, ref } from 'vue'
 
-// custom logo, stored as a data URL in localStorage (empty = placeholder)
-const logo = useStorage<string>('ui/logo', '')
+// custom logo, stored on the server (see vite.config.logo.ts) and shared by all clients
+const LOGO_URL = '/logo'
+
+// before the logo was stored on the server, it was kept in localStorage
+const LEGACY_STORAGE_KEY = 'ui/logo'
+
+const hasLogo = ref(false)
+// changed after an upload, so the browser fetches the new image
+const version = ref(Date.now())
+const logoSrc = computed(() => `${LOGO_URL}?v=${version.value}`)
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref<string | null>(null)
 
-// raster images are scaled down so they fit comfortably in localStorage
+// raster images are scaled down: the header shows them at most 240 x 32 px
 const MAX_WIDTH = 640
 const MAX_HEIGHT = 160
 
@@ -28,22 +35,63 @@ const loadImage = (src: string): Promise<HTMLImageElement> =>
     img.src = src
   })
 
-const toLogoDataURL = async (file: File): Promise<string> => {
-  const dataURL = await readAsDataURL(file)
-
+const toLogoBlob = async (file: File): Promise<Blob> => {
   // vector images scale anyway: keep them as they are
   if (file.type === 'image/svg+xml') {
-    return dataURL
+    return file
   }
 
-  const img = await loadImage(dataURL)
+  const img = await loadImage(await readAsDataURL(file))
   const scale = Math.min(1, MAX_WIDTH / img.naturalWidth, MAX_HEIGHT / img.naturalHeight)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
   canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
   canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/png')
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('could not encode image'))), 'image/png'),
+  )
 }
+
+const uploadLogo = async (blob: Blob) => {
+  const res = await fetch(LOGO_URL, {
+    method: 'PUT',
+    headers: { 'Content-Type': blob.type },
+    body: blob,
+  })
+  if (!res.ok) {
+    throw new Error(`server answered ${res.status}: ${await res.text()}`)
+  }
+  version.value = Date.now()
+  hasLogo.value = true
+}
+
+// move a logo saved by an older version (in this browser only) to the server, once
+const migrateLegacyLogo = async () => {
+  const dataURL = localStorage.getItem(LEGACY_STORAGE_KEY)
+  if (!dataURL) return
+  try {
+    const blob = await (await fetch(dataURL)).blob()
+    await uploadLogo(blob)
+    localStorage.removeItem(LEGACY_STORAGE_KEY)
+  } catch (e) {
+    console.warn('could not move the saved logo to the server', e)
+  }
+}
+
+onMounted(async () => {
+  try {
+    const res = await fetch(LOGO_URL, { method: 'HEAD', cache: 'no-store' })
+    hasLogo.value = res.ok
+    if (res.ok) {
+      // the server's logo wins over one left in this browser
+      localStorage.removeItem(LEGACY_STORAGE_KEY)
+    } else if (res.status === 404) {
+      await migrateLegacyLogo()
+    }
+  } catch (e) {
+    console.warn('could not load the logo', e)
+  }
+})
 
 const pickFile = () => {
   fileInput.value?.click()
@@ -57,17 +105,24 @@ const onFileChange = async (event: Event) => {
 
   error.value = null
   try {
-    logo.value = await toLogoDataURL(file)
+    await uploadLogo(await toLogoBlob(file))
   } catch (e) {
     console.error('logo upload failed', e)
-    error.value = 'Could not use this image'
+    error.value = 'Could not save this image'
   }
 }
 
-// right-click restores the placeholder
-const resetLogo = () => {
-  if (logo.value && confirm('Restore the default logo?')) {
-    logo.value = ''
+// right-click restores the placeholder (for every client)
+const resetLogo = async () => {
+  if (!hasLogo.value || !confirm('Restore the default logo for everyone?')) return
+  error.value = null
+  try {
+    const res = await fetch(LOGO_URL, { method: 'DELETE' })
+    if (!res.ok) throw new Error(`server answered ${res.status}`)
+    hasLogo.value = false
+  } catch (e) {
+    console.error('logo reset failed', e)
+    error.value = 'Could not restore the default logo'
   }
 }
 </script>
@@ -83,7 +138,7 @@ const resetLogo = () => {
     @keydown.space.prevent="pickFile"
     @contextmenu.prevent="resetLogo"
   >
-    <img v-if="logo" :src="logo" alt="Logo" />
+    <img v-if="hasLogo" :src="logoSrc" alt="Logo" @error="hasLogo = false" />
     <svg
       v-else
       class="placeholder"
